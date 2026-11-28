@@ -1,4 +1,5 @@
-import { flowPhase, flowRate, shortName } from './flow-style.js'
+import { connectionWidth, flowPhase, flowRate, linkHighlighted, shortName } from './flow-style.js'
+import { drawServiceIconCanvas, serviceMonogram } from './icons.js'
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 export const SPHERE_RIM = 4.5 / Math.sqrt(4.5 ** 2 - 1)
@@ -95,18 +96,22 @@ function shellTexture() {
   }
   let stamp = -Infinity, key = ''
   return {
-    draw(time, yaw, pitch, colors, dragging) {
-      const palette = `${colors.card}${colors.local}${colors.accent}`
+    draw(time, yaw, pitch, colors, dragging, isGlass = false) {
+      const palette = `${colors.card}${colors.local}${colors.accent}${isGlass}`
       if (time - stamp > (dragging ? 30 : 70) || palette !== key) {
         stamp = time; key = palette
-        const base = rgb(colors.card), local = rgb(colors.local), remote = rgb(colors.accent)
+        const base = isGlass ? [252, 253, 255] : rgb(colors.card)
+        const local = isGlass ? [184, 198, 214] : rgb(colors.local)
+        const remote = isGlass ? [210, 220, 232] : rgb(colors.accent)
         const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch)
         for (const ray of rays) {
           const [x, y, z] = ray.point
           const tint = x * cy - (z * cp - y * sp) * sy < -0.28 ? local : remote
+          const blend = isGlass ? ray.blend * 1.15 : ray.blend
+          const shine = isGlass ? Math.min(1, ray.shine * 1.35) : ray.shine
           for (let channel = 0; channel < 3; channel++) {
-            const color = base[channel] * (1 - ray.blend) + tint[channel] * ray.blend
-            pixels.data[ray.offset + channel] = color + (255 - color) * ray.shine
+            const color = base[channel] * (1 - blend) + tint[channel] * blend
+            pixels.data[ray.offset + channel] = color + (255 - color) * shine
           }
           pixels.data[ray.offset + 3] = 255
         }
@@ -123,18 +128,28 @@ function distanceToSegment(point, a, b) {
   return Math.hypot(point.x - a.x - t * x, point.y - a.y - t * y)
 }
 
-export function mountGlobe(canvas, { onSelect, onHover }) {
+export function mountGlobe(canvas, { onSelect, onHover, onTip }) {
   const ctx = canvas.getContext('2d')
   let width = 800, height = 600, radius = 200, cx = 400, cy = 300
   let yaw = -0.16, pitch = -0.15, zoom = 1, orbit = true, lastTime = 0
-  let nodes = [], links = [], chosen = null, hits = [], wires = [], pointer = null, disposed = false
+  let nodes = [], links = [], chosen = null, selectedId = null, focusTarget = null
+  let hits = [], wires = [], pointer = null, disposed = false
   let palette = null, colors = {}, graphAt = 0
   const parent = canvas.closest('.monitoring-root')
   const material = shellTexture()
   const listeners = []
   const listen = (event, handler, options) => { canvas.addEventListener(event, handler, options); listeners.push([event, handler, options]) }
   const project = point => projectPoint(point, { yaw, pitch, cx, cy, radius: radius * zoom })
-  const localColor = node => node.kind === 'remote' ? colors.accent : colors.ink
+
+  function aimAt(id) {
+    const node = nodes.find(n => n.id === id)
+    if (!node) { focusTarget = null; return }
+    const [px, py, pz] = node.position
+    const targetYaw = Math.atan2(-px, pz)
+    const nearZ = Math.hypot(px, pz)
+    const targetPitch = clamp(Math.atan2(py, nearZ), -Math.PI / 2, Math.PI / 2)
+    focusTarget = { yaw: targetYaw, pitch: targetPitch }
+  }
 
   function hit(point) {
     const candidates = hits.filter(n => Math.hypot(n.screen.x - point.x, n.screen.y - point.y) < 10)
@@ -159,9 +174,11 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     if (event.button !== 0) return
     const p = coords(event)
     pointer = { id: event.pointerId, x: p.x, y: p.y, startX: p.x, startY: p.y, moved: false }
+    focusTarget = null
     canvas.setPointerCapture(event.pointerId)
     canvas.focus({ preventScroll: true })
     onHover(null)
+    onTip?.(null)
   })
   listen('pointermove', event => {
     const p = coords(event)
@@ -176,6 +193,7 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     } else {
       const id = hit(p)
       onHover(id)
+      onTip?.(id)
       canvas.style.cursor = id ? 'pointer' : 'grab'
     }
   })
@@ -187,8 +205,8 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     canvas.style.cursor = 'grab'
     if (!moved) onSelect(hit(coords(event)))
   })
-  listen('pointercancel', () => { pointer = null; canvas.style.cursor = 'grab' })
-  listen('pointerleave', () => { if (!pointer) onHover(null) })
+  listen('pointercancel', () => { pointer = null; canvas.style.cursor = 'grab'; onTip?.(null) })
+  listen('pointerleave', () => { if (!pointer) { onHover(null); onTip?.(null) } })
   listen('wheel', event => { event.preventDefault(); zoom = clamp(zoom * Math.exp(-event.deltaY * 0.001), 0.7, 1.45) }, { passive: false })
   listen('keydown', event => {
     const actions = { ArrowLeft: () => yaw -= 0.12, ArrowRight: () => yaw += 0.12,
@@ -208,14 +226,66 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     ctx.strokeStyle = color; ctx.globalAlpha = opacity; ctx.lineWidth = weight; ctx.stroke()
   }
 
+  // Continuous tapered ribbon from tail (points[0], width 0, opacity 0) to head (points.at(-1), full width & opacity).
+  function fillTaperedPulse(points, hexColor, maxAlpha, headWidth) {
+    const n = points.length - 1
+    if (n < 1) return
+    const tail = points[0], head = points[n]
+    if (Math.hypot(head.x - tail.x, head.y - tail.y) < 1) return
+    const left = [], right = []
+    let hdx = 1, hdy = 0
+    for (let i = 0; i <= n; i++) {
+      const prev = points[Math.max(0, i - 1)], next = points[Math.min(n, i + 1)]
+      const dx = next.x - prev.x, dy = next.y - prev.y
+      const len = Math.hypot(dx, dy) || 1
+      const nx = -dy / len, ny = dx / len
+      const hw = (headWidth / 2) * Math.pow(i / n, 0.85)
+      left.push({ x: points[i].x + nx * hw, y: points[i].y + ny * hw })
+      right.push({ x: points[i].x - nx * hw, y: points[i].y - ny * hw })
+      if (i === n) { hdx = dx / len; hdy = dy / len }
+    }
+    const r = headWidth / 2
+    ctx.beginPath()
+    ctx.moveTo(tail.x, tail.y)
+    for (let i = 1; i <= n; i++) ctx.lineTo(left[i].x, left[i].y)
+    ctx.lineTo(head.x + (hdx * 0.86 - hdy * 0.5) * r, head.y + (hdy * 0.86 + hdx * 0.5) * r)
+    ctx.lineTo(head.x + hdx * r, head.y + hdy * r)
+    ctx.lineTo(head.x + (hdx * 0.86 + hdy * 0.5) * r, head.y + (hdy * 0.86 - hdx * 0.5) * r)
+    for (let i = n; i >= 1; i--) ctx.lineTo(right[i].x, right[i].y)
+    ctx.closePath()
+    const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y)
+    grad.addColorStop(0, rgba(hexColor, 0))
+    grad.addColorStop(0.45, rgba(hexColor, maxAlpha * 0.36))
+    grad.addColorStop(0.82, rgba(hexColor, maxAlpha * 0.85))
+    grad.addColorStop(1, rgba(hexColor, maxAlpha))
+    ctx.globalAlpha = 1
+    ctx.fillStyle = grad
+    ctx.fill()
+  }
+
   function draw(time, { fresh, warmingUp, reducedMotion }) {
     if (disposed || canvas.hidden) { lastTime = time; return }
-    if (orbit && !reducedMotion && !pointer && lastTime) yaw += Math.min(60, time - lastTime) * 0.000024
+    const dt = lastTime ? Math.min(60, time - lastTime) : 0
+    if (focusTarget && !pointer) {
+      if (reducedMotion) {
+        yaw = focusTarget.yaw; pitch = focusTarget.pitch; focusTarget = null
+      } else if (dt > 0) {
+        const dy = ((focusTarget.yaw - yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI
+        const dp = focusTarget.pitch - pitch
+        const step = 1 - Math.exp(-dt * 0.009)
+        yaw += dy * step; pitch = clamp(pitch + dp * step, -Math.PI / 2, Math.PI / 2)
+        if (Math.hypot(dy, dp) < 0.004) focusTarget = null
+      }
+    } else if (orbit && !reducedMotion && !pointer && !selectedId && dt > 0) {
+      yaw += dt * 0.000024
+    }
     lastTime = time
-    if (palette !== parent.dataset.palette) {
-      palette = parent.dataset.palette
+    const isGlass = parent.dataset.style === 'glass'
+    const themeKey = `${parent.dataset.palette ?? ''}:${parent.dataset.style ?? ''}`
+    if (palette !== themeKey) {
+      palette = themeKey
       const style = getComputedStyle(parent)
-      colors = Object.fromEntries(['card', 'ink', 'muted', 'accent', 'local', 'thread', 'edge', 'pulse'].map(key => [key, style.getPropertyValue(`--${key}`).trim()]))
+      colors = Object.fromEntries(['card', 'ink', 'muted', 'accent', 'local', 'thread', 'edge', 'pulse', 'pulse-local', 'tube', 'tube-local', 'tube-core', 'node-edge', 'node-ink'].map(key => [key, style.getPropertyValue(`--${key}`).trim()]))
     }
     const ratio = Math.min(2, window.devicePixelRatio || 1)
     if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
@@ -225,16 +295,20 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     ctx.clearRect(0, 0, width, height)
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
     const r = radius * zoom * SPHERE_RIM
-    const shadow = ctx.createRadialGradient(cx, cy + r + 14, 0, cx, cy + r + 14, r * 0.7)
-    shadow.addColorStop(0, 'rgba(45, 56, 65, 0.09)'); shadow.addColorStop(1, 'rgba(45, 56, 65, 0)')
+    const shadow = ctx.createRadialGradient(cx, cy + r + 14, 0, cx, cy + r + 14, r * 0.72)
+    shadow.addColorStop(0, isGlass ? 'rgba(20, 34, 52, 0.07)' : 'rgba(45, 56, 65, 0.09)'); shadow.addColorStop(1, 'rgba(45, 56, 65, 0)')
     ctx.save(); ctx.translate(0, (cy + r + 14) * 0.89); ctx.scale(1, 0.11)
-    ctx.fillStyle = shadow; ctx.globalAlpha = 0.8; ctx.fillRect(cx - r, cy + r - r, r * 2, r * 2); ctx.restore()
+    ctx.fillStyle = shadow; ctx.globalAlpha = 0.85; ctx.fillRect(cx - r, cy + r - r, r * 2, r * 2); ctx.restore()
     ctx.globalAlpha = 1
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip()
-    ctx.drawImage(material.draw(time, yaw, pitch, colors, Boolean(pointer)), cx - r, cy - r, r * 2, r * 2)
+    ctx.drawImage(material.draw(time, yaw, pitch, colors, Boolean(pointer), isGlass), cx - r, cy - r, r * 2, r * 2)
     ctx.restore()
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.strokeStyle = colors.thread; ctx.globalAlpha = 0.25; ctx.lineWidth = 0.65; ctx.stroke()
+    ctx.strokeStyle = isGlass ? '#b8c4d4' : colors.thread; ctx.globalAlpha = isGlass ? 0.55 : 0.25; ctx.lineWidth = isGlass ? 1 : 0.65; ctx.stroke()
+    if (isGlass) {
+      ctx.beginPath(); ctx.arc(cx, cy, r - 1.2, -Math.PI * 0.85, -Math.PI * 0.15)
+      ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.85; ctx.lineWidth = 1.4; ctx.stroke()
+    }
 
     // A faint graticule gives the glass a surface to read rotation against; the far side nearly vanishes.
     const ring = point => Array.from({ length: 73 }, (_, i) => project(point(i / 72 * Math.PI * 2)))
@@ -275,31 +349,32 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
       if (!a || !b) return null
       const points = Array.from({ length: 49 }, (_, i) => project(sphereCurve(a.position, b.position, i / 48, link.local)))
       return { ...link, a, b, points, depth: points.reduce((sum, p) => sum + p.z, 0) / points.length }
-    }).filter(Boolean).sort((a, b) => a.depth - b.depth)
+    }).filter(Boolean).sort((a, b) => Number(linkHighlighted(a, chosen)) - Number(linkHighlighted(b, chosen)) || a.depth - b.depth)
     for (const link of projectedLinks) {
       const active = fresh && !warmingUp && flowRate(link) > 0
-      const emphasized = chosen && (chosen === link.id || chosen === link.from || chosen === link.to)
+      const emphasized = linkHighlighted(link, chosen)
       const dim = chosen && !emphasized
-      const color = link.local ? colors.local : colors.accent
-      const weight = active ? 0.5 + Math.sqrt(flowRate(link) / maximum) * 2.2 : 0.5
-      const first = link.points[0], last = link.points.at(-1)
-      const gradient = ctx.createLinearGradient(first.x, first.y, last.x, last.y)
-      for (const [stop, index] of [[0, 0], [0.5, 24], [1, 48]]) {
-        const depth = (link.points[index].z + 1) / 2
-        const alpha = dim ? 0.018 : emphasized ? 0.9 : active ? 0.12 + depth ** 2 * 0.72 : 0.045
-        gradient.addColorStop(stop, rgba(active || emphasized ? color : colors.thread, alpha))
-      }
-      stroke(link.points, link.from === link.to ? rgba(color, active ? 0.28 : 0.05) : gradient, 1, weight)
+      const weight = connectionWidth(active ? flowRate(link) : 0, maximum)
+      const depth = (link.depth + 1) / 2
+      const strength = dim ? 0.08 : active || emphasized ? 1 : 0.55
+      const wall = colors[link.local ? 'tube-local' : 'tube']
+      const shadowPts = link.points.map(p => ({ x: p.x + 0.3, y: p.y + 0.8 }))
+      stroke(shadowPts, '#b8c8d8', (0.02 + depth * 0.025) * strength, weight + 0.7)
+      stroke(link.points, wall, (emphasized ? 0.78 : 0.38 + depth * 0.22) * strength, weight)
+      stroke(link.points, colors['tube-core'], (0.72 + depth * 0.22) * strength, Math.max(1, weight - 1))
+      const sheenPts = link.points.map(p => ({ x: p.x - 0.2, y: p.y - 0.45 }))
+      stroke(sheenPts, '#ffffff', (0.55 + depth * 0.35) * strength, 0.8)
       wires.push(link)
       if (!active || reducedMotion || dim) continue
+      const pulseWeight = Math.max(1.1, Math.min(2.2, weight * 0.32))
       for (const [direction, speed] of [[1, link.sent], [-1, link.received]]) {
         if (speed <= 0) continue
         const phase = flowPhase(time, speed, link.id, direction < 0)
         const fade = Math.min(1, phase * 12, (1 - phase) * 12)
-        // A short stretch of line moving along the connection, fainter on the far side.
         const pulse = Array.from({ length: 13 }, (_, i) => project(sphereCurve(link.a.position, link.b.position, clamp(phase - direction * (12 - i) * 0.008, 0, 1), link.local)))
         const depth = (pulse.at(-1).z + 1) / 2
-        stroke(pulse, colors.pulse, fade * (0.45 + depth * 0.55), 1.6)
+        fillTaperedPulse(pulse, colors[link.local ? 'pulse-local' : 'pulse'], fade * (0.48 + depth * 0.4), pulseWeight)
+        fillTaperedPulse(pulse, '#ffffff', fade * (0.3 + depth * 0.4), Math.max(0.55, pulseWeight * 0.35))
       }
     }
 
@@ -308,40 +383,49 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
       const p = node.screen, dim = chosen && !related.has(node.id)
       const active = fresh && !warmingUp && (loads.get(node.id) ?? 0) > 0
       const depth = (p.z + 1) / 2
-      const alpha = dim ? 0.07 : 0.12 + depth ** 1.8 * 0.88
-      const size = (active ? 4.8 : 3.3) * p.scale
-      const color = localColor(node)
-      if (active && p.z > 0) {
-        ctx.globalAlpha = 0.07 * depth
-        ctx.beginPath(); ctx.arc(p.x, p.y, size + 5, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill()
-      }
-      ctx.globalAlpha = alpha
-      const bead = ctx.createRadialGradient(p.x - size * 0.35, p.y - size * 0.4, 0, p.x, p.y, size)
-      bead.addColorStop(0, colors.card); bead.addColorStop(0.4, color); bead.addColorStop(1, color)
-      ctx.beginPath(); ctx.arc(p.x, p.y, size, 0, Math.PI * 2)
-      ctx.fillStyle = node.members ? colors.card : bead; ctx.fill()
-      ctx.strokeStyle = color; ctx.lineWidth = 0.7; ctx.setLineDash(node.members ? [2, 2] : []); ctx.stroke(); ctx.setLineDash([])
-      if (node.id === chosen) {
-        ctx.beginPath(); ctx.arc(p.x, p.y, size + 5, 0, Math.PI * 2)
-        ctx.strokeStyle = color; ctx.globalAlpha = 0.5; ctx.stroke()
+      const size = (active ? 9.5 : 7.5) * p.scale
+      {
+        ctx.globalAlpha = dim ? 0.05 : 0.08 * depth
+        ctx.beginPath(); ctx.arc(p.x + 0.5, p.y + 1.6, size + 0.6, 0, Math.PI * 2); ctx.fillStyle = '#10181e'; ctx.fill()
+        ctx.globalAlpha = dim ? 0.14 : 0.32 + depth * 0.68
+        const lens = ctx.createRadialGradient(p.x - size * 0.35, p.y - size * 0.38, size * 0.08, p.x, p.y, size)
+        lens.addColorStop(0, '#ffffff'); lens.addColorStop(0.62, '#f2f6fb'); lens.addColorStop(1, '#dce4ee')
+        ctx.beginPath(); ctx.arc(p.x, p.y, size, 0, Math.PI * 2)
+        ctx.fillStyle = lens; ctx.fill()
+        ctx.strokeStyle = node.id === chosen ? colors['node-ink'] : colors['node-edge']
+        ctx.lineWidth = node.id === chosen ? 1.5 : 0.9
+        ctx.setLineDash(node.members ? [2, 2] : []); ctx.stroke(); ctx.setLineDash([])
+        // Crisp top-left glass specular crescent.
+        ctx.beginPath(); ctx.arc(p.x, p.y, size - 1.1, -Math.PI * 0.85, -Math.PI * 0.25)
+        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = dim ? 0.1 : 0.85 * depth; ctx.lineWidth = 1.1; ctx.stroke()
+        if (!node.members && p.z > -0.15 && size >= 6.5) {
+          ctx.globalAlpha = dim ? 0.12 : 0.45 + depth * 0.55
+          const drew = drawServiceIconCanvas(ctx, node.name, p.x, p.y, size * 1.12, colors['node-ink'])
+          if (!drew) {
+            ctx.fillStyle = colors['node-ink']; ctx.font = `600 ${Math.round(size * 0.82)}px -apple-system, system-ui, sans-serif`
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+            ctx.fillText(serviceMonogram(node.name), p.x, p.y + 0.5)
+            ctx.textBaseline = 'alphabetic'
+          }
+        }
       }
     }
 
-    const labelled = [...hits].filter(n => n.id === chosen || n.screen.z > 0.05 && (!chosen || related.has(n.id)))
+    const labelled = [...hits].filter(n => n.id === chosen || (n.screen.z > -0.1 && (!chosen || related.has(n.id))))
       .sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen) || (loads.get(b.id) ?? 0) - (loads.get(a.id) ?? 0) || b.screen.z - a.screen.z)
     ctx.font = '12px -apple-system, system-ui, sans-serif'
-    const picked = labelled.slice(0, chosen ? 14 : 9)
     for (const right of [false, true]) {
-      // Keep each side in the same vertical order as its nodes, at least 22px apart, so leader lines never cross.
-      const side = picked.filter(n => (n.screen.x >= cx) === right).sort((a, b) => a.screen.y - b.screen.y)
-      const top = 70, bottom = height - 62, gap = 22
-      const ys = side.map(n => clamp(n.screen.y, cy - r + 15, cy + r - 15))
+      // Keep each side in the same vertical order as its nodes, spaced so leader lines never cross.
+      const side = labelled.filter(n => (n.screen.x >= cx) === right).sort((a, b) => a.screen.y - b.screen.y)
+      const top = 56, bottom = height - 54
+      const gap = side.length > 1 ? Math.min(20, Math.max(13, (bottom - top) / side.length)) : 20
+      const ys = side.map(n => clamp(n.screen.y, cy - r + 10, cy + r - 10))
       for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + gap)
       const overflow = (ys.at(-1) ?? 0) - bottom
       if (overflow > 0) for (let i = ys.length - 1; i >= 0; i--) ys[i] = Math.min(ys[i] - (i === ys.length - 1 ? overflow : 0), (ys[i + 1] ?? Infinity) - gap)
       side.forEach((node, i) => {
         const y = ys[i]
-        if (y < top) return
+        if (y < top - 8) return
         const p = node.screen
         const cap = width < 740 ? 18 : 25, name = shortName(node, cap)
         const textWidth = ctx.measureText(name).width
@@ -364,7 +448,14 @@ export function mountGlobe(canvas, { onSelect, onHover }) {
     update(graph) {
       if (graphAt !== graph) { nodes = sphereNodes(graph.nodes, nodes); links = graph.links; graphAt = graph }
     },
-    highlight(id) { chosen = id },
+    highlight(id, selected = null) {
+      chosen = id
+      if (selected !== selectedId) {
+        selectedId = selected
+        if (selectedId) aimAt(selectedId)
+        else focusTarget = null
+      }
+    },
     resize(w, h) { width = w; height = h; radius = Math.max(95, Math.min(w / 2 - 155, h / 2 - 85)); cx = w / 2; cy = h / 2 + 8 },
     setOrbit(value) { orbit = value }, reset, draw,
     destroy() { disposed = true; for (const args of listeners) canvas.removeEventListener(...args); ctx.clearRect(0, 0, canvas.width, canvas.height) },

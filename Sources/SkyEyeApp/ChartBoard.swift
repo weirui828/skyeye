@@ -30,6 +30,8 @@ struct ChartBoard: NSViewRepresentable {
     let onSelect: (Int32) -> Void
     /// The Monitoring page's alert buttons: ("trust" or "mute", program).
     var onAlertAction: ((String, String) -> Void)? = nil
+    /// The Monitoring page's pause/resume toggle.
+    var onTogglePause: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -54,6 +56,7 @@ struct ChartBoard: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.onSelect = onSelect
         context.coordinator.onAlertAction = onAlertAction
+        context.coordinator.onTogglePause = onTogglePause
         context.coordinator.show(json: json, history: history, tab: tab, selected: selected)
     }
 
@@ -66,6 +69,7 @@ struct ChartBoard: NSViewRepresentable {
         weak var view: WKWebView?
         var onSelect: ((Int32) -> Void)?
         var onAlertAction: ((String, String) -> Void)?
+        var onTogglePause: (() -> Void)?
         private var isReady = false
         private var json = ""
         private var history = ""
@@ -123,6 +127,12 @@ struct ChartBoard: NSViewRepresentable {
                 guard let action = body["action"] as? String, ["trust", "mute"].contains(action),
                       let program = body["program"] as? String else { return }
                 onAlertAction?(action, program)
+            case "pause":
+                onTogglePause?()
+            case "copy":
+                guard let text = body["text"] as? String, !text.isEmpty else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
             default:
                 break
             }
