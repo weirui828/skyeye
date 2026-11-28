@@ -34,16 +34,21 @@ final class ActivityMonitor: ObservableObject {
         status = "Connecting…"
         lastSample = nil
         do { try process.run() } catch {
+            running = false
             status = "Network counters unavailable"
+            publish(baseJSON: json)
             return
         }
         self.process = process
         running = true
+        publish(baseJSON: json)
         watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if let lastSample = self.lastSample, Date().timeIntervalSince(lastSample) > 5 {
+                if let lastSample = self.lastSample, Date().timeIntervalSince(lastSample) > 5,
+                   self.status != "Waiting for network counters…" {
                     self.status = "Waiting for network counters…"
+                    self.publish(baseJSON: self.json)
                 }
             }
         }
@@ -57,13 +62,13 @@ final class ActivityMonitor: ObservableObject {
                     let now = NettopFrames.sampledAt(frame) ?? Date()
                     let identities = naming.identities(for: flows, at: now)
                     let sample = recorder.record(flows, identities: identities, owners: naming.owners, at: now)
-                    let json = sample.chartJSON()
+                    let sampleJSON = sample.chartJSON()
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
                             guard let self, self.generation == generation else { return }
-                            self.json = json
                             self.lastSample = now
                             self.status = sample.warmingUp ? "Measuring…" : "Live · 1s"
+                            self.publish(baseJSON: sampleJSON)
                         }
                     }
                 }
@@ -75,6 +80,7 @@ final class ActivityMonitor: ObservableObject {
                     guard let self, self.generation == generation else { return }
                     self.stop()
                     self.status = "Network counters unavailable · retry"
+                    self.publish(baseJSON: self.json)
                 }
             }
         }
@@ -88,9 +94,16 @@ final class ActivityMonitor: ObservableObject {
         process = nil
         running = false
         status = "Paused"
-        if var snapshot = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] {
-            snapshot["active"] = false
-            if let data = try? JSONSerialization.data(withJSONObject: snapshot) { json = String(decoding: data, as: UTF8.self) }
+        publish(baseJSON: json)
+    }
+
+    private func publish(baseJSON: String) {
+        var snapshot = (try? JSONSerialization.jsonObject(with: Data(baseJSON.utf8))) as? [String: Any] ?? [:]
+        snapshot["active"] = running
+        snapshot["running"] = running
+        snapshot["status"] = status
+        if let data = try? JSONSerialization.data(withJSONObject: snapshot) {
+            json = String(decoding: data, as: UTF8.self)
         }
     }
 }
@@ -219,27 +232,16 @@ private struct MonitoringWorkspace: View {
     @ObservedObject var monitor: NetworkMonitor
 
     var body: some View {
-        VStack(spacing: 0) {
-            // The window title already says Monitoring: this bar only carries the sampler's state.
-            HStack(spacing: 8) {
-                Spacer()
-                // Pantone 3278 C, the page's accent.
-                Circle().fill(activity.running ? Color(red: 0, green: 0.612, blue: 0.467) : Tone.idle).frame(width: 7, height: 7)
-                Text(activity.status).font(.system(size: 12)).foregroundStyle(.secondary)
-                Button(activity.running ? "Pause" : "Resume") {
-                    if activity.running { activity.stop() } else { activity.start(manager: manager) }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 24).padding(.vertical, 8)
-            Divider()
+        Group {
             if let directory = ChartBoard.directory {
                 ChartBoard(
                     directory: directory, json: activity.json, history: monitor.alertsJSON, tab: "monitoring",
                     selected: nil, onSelect: { _ in },
                     onAlertAction: { action, program in
                         if action == "trust" { monitor.trust(program) } else { monitor.mute(program) }
+                    },
+                    onTogglePause: {
+                        if activity.running { activity.stop() } else { activity.start(manager: manager) }
                     }
                 )
             } else {

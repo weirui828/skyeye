@@ -1,4 +1,6 @@
+export const linkHighlighted = (link, id) => Boolean(id && (link.id === id || link.from === id || link.to === id))
 export const flowRate = link => link.sent + link.received
+export const connectionWidth = (speed, maximum) => speed > 0 ? 3.2 + Math.sqrt(speed / Math.max(1, maximum)) * 3.4 : 2.2
 
 export function flowOffset(id) {
   let hash = 2166136261

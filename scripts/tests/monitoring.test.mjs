@@ -161,3 +161,89 @@ test('material rays remain finite at every angle along the projected silhouette'
     assert.equal(frontSurface(Math.cos(angle) * SPHERE_RIM * 1.0001, Math.sin(angle) * SPHERE_RIM * 1.0001), null)
   }
 })
+
+const { programRows, orderSemicircles } = await import('../../Resources/charts/monitoring.js')
+test('programRows credits both ends of local connections and omits remote destinations', () => {
+  const graph = projectActivity(sample)
+  const rows = programRows(graph)
+  assert.equal(rows.some(r => r.id === 'web'), false)
+  const app = rows.find(r => r.id === 'app')
+  const db = rows.find(r => r.id === 'db')
+  assert.equal(app.local, 120)
+  assert.equal(db.local, 120)
+  assert.equal(app.external, 120)
+  assert.equal(db.external, 120)
+})
+
+test('orderSemicircles untangles crossed external links', () => {
+  const left = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
+  const right = [{ id: 'x', name: 'Xray' }, { id: 'y', name: 'Yankee' }]
+  const links = [edge('a', 'y', false, 500), edge('b', 'x', false, 500)]
+  const ordered = orderSemicircles(left, right, links)
+  assert.deepEqual(ordered.left.map(n => n.id), ['a', 'b'])
+  assert.deepEqual(ordered.right.map(n => n.id), ['y', 'x'])
+})
+
+test('local ring keeps all node labels visible', () => {
+  const nodes = [
+    ...Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, name: `Program ${i}`, kind: 'program', pids: [i + 1] })),
+    { id: 'web', name: 'Web', kind: 'remote', pids: [] },
+  ]
+  const links = [
+    edge('p0', 'web', false, 50),
+    ...Array.from({ length: 9 }, (_, i) => edge(`p${i}`, `p${i + 1}`, true, (i + 1) * 100)),
+  ]
+  const layout = layoutActivity(projectActivity({ nodes, links }), 958, 580)
+  const localNodes = layout.nodes.filter(n => n.key.startsWith('local:'))
+  assert.equal(localNodes.filter(n => !n.quiet).length, 10)
+  assert.equal(localNodes.filter(n => n.quiet).length, 0)
+})
+
+test('traffic changes do not move existing 2D nodes or swap visible programs', () => {
+  const nodes = [
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, name: `Program ${i}`, kind: 'program', pids: [i + 1] })),
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `r${i}`, name: `Remote ${i}`, kind: 'remote', pids: [] })),
+  ]
+  const links = nodes.filter(n => n.kind === 'program').flatMap((n, i) => [
+    edge(n.id, `r${i % 4}`, false, 100 + i * 100),
+    edge(n.id, `r${(i + 1) % 4}`, false, 10),
+    edge(n.id, `p${(i + 1) % 16}`, true, 20),
+  ])
+  let graph = projectActivity({ at: 1000, nodes, links })
+  let layout = layoutActivity(graph, 958, 580)
+  const expected = new Map(layout.nodes.map(n => [n.key, [n.x, n.y]]))
+  const visible = graph.nodes.map(n => n.id).sort()
+  for (let step = 0; step < 20; step++) {
+    const changed = links.map((l, i) => ({ ...l, sent: (i + step) % 3 === 0 ? 900_000 : 0, received: i % 2 ? 1 : 200_000 }))
+    graph = projectActivity({ at: 2000 + step * 1000, nodes: [...nodes].reverse(), links: changed.reverse() }, { previous: graph.nodes })
+    layout = layoutActivity(graph, 958, 580, layout.nodes)
+    assert.deepEqual(graph.nodes.map(n => n.id).sort(), visible)
+    for (const n of layout.nodes) assert.deepEqual([n.x, n.y], expected.get(n.key))
+  }
+})
+
+test('2D additions and removals use free space without moving surviving nodes', () => {
+  const first = layoutActivity(projectActivity(sample), 958, 580)
+  const nodes = [...sample.nodes,
+    { id: 'worker', name: 'A new worker', kind: 'program', pids: [4] },
+    { id: 'remote', name: 'A new remote', kind: 'remote', pids: [] },
+  ]
+  const links = [...sample.links, edge('worker', 'app', true), edge('worker', 'remote')]
+  const expanded = layoutActivity(projectActivity({ nodes, links }), 958, 580, first.nodes)
+  for (const n of first.nodes) {
+    const next = expanded.nodes.find(p => p.key === n.key)
+    assert.deepEqual([next.x, next.y], [n.x, n.y])
+  }
+  for (const area of ['local:', 'external:']) for (const remote of [false, true]) {
+    const side = expanded.nodes.filter(n => n.key.startsWith(area) && (area === 'local:' || (n.kind === 'remote') === remote))
+    assert.equal(new Set(side.map(n => n.slot)).size, side.length)
+  }
+  const remaining = layoutActivity(projectActivity({ nodes: nodes.filter(n => n.id !== 'db'), links: links.filter(l => l.from !== 'db' && l.to !== 'db') }), 958, 580, expanded.nodes)
+  for (const n of remaining.nodes) {
+    const before = expanded.nodes.find(p => p.key === n.key)
+    assert.deepEqual([n.x, n.y], [before.x, before.y])
+  }
+  const resized = layoutActivity(projectActivity({ nodes, links }), 1100, 700, expanded.nodes)
+  assert(resized.nodes.some(n => n.x !== expanded.nodes.find(p => p.key === n.key).x))
+  for (const n of resized.nodes) assert.equal(n.slot, expanded.nodes.find(p => p.key === n.key).slot)
+})
