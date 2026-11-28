@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/weirui828/skyeye/compare/v1.4.0...v1.4.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* stabilize monitoring layout and unify chart styles ([#35](https://github.com/weirui828/skyeye/issues/35)) ([61692bf](https://github.com/weirui828/skyeye/commit/61692bf2ad87c36298259ecffe95ec51dc850241))
+
 ## [1.4.0](https://github.com/weirui828/skyeye/compare/v1.3.0...v1.4.0) (2026-11-27)
 
 
