@@ -1,14 +1,12 @@
 import { d3, bytes } from './util.js'
 import { mountGlobe } from './globe.js'
 import { connectionWidth, flowPhase, linkHighlighted, shortName } from './flow-style.js'
-import { createServiceIconElement, renderServiceIconSVG, serviceMonogram } from './icons.js'
 
 const rate = n => `${bytes(Math.max(0, n))}/s`
-// A moving pulse: a single continuous tapered ribbon, PULSE_LENGTH pixels long, fading smoothly to 0 at the tail.
-const PULSE_LENGTH = 52
+const PULSE_LENGTH = 48
 const PULSE_SAMPLES = 9
 const total = link => link.sent + link.received
-const color = node => node.key?.startsWith('local:') ? 'var(--local)' : node.kind === 'remote' ? 'var(--accent)' : 'var(--node-ink)'
+const MODES = ['prism', '3d']
 
 export function projectActivity(sample, { query = '', focus = null, previous = [] } = {}) {
   const lookup = new Map((sample.nodes ?? []).map(n => [n.id, n]))
@@ -137,34 +135,30 @@ export function layoutActivity(graph, width, height, previous = []) {
   const nodes = [], arcs = [], captions = [], circles = [], summaries = []
   const loads = new Map()
   for (const link of graph.links) for (const id of [link.from, link.to]) loads.set(id, (loads.get(id) ?? 0) + total(link))
-  // The internal ring sits top right; place it first so the external semicircle can keep clear of it.
   let ring = null
   if (internal.length) {
     const count = graph.nodes.filter(n => localIDs.has(n.id)).length
     const capacity = previous.find(n => n.key.startsWith('local:'))?.ringCapacity ?? count
-    const r = split ? Math.min(Math.max(58, capacity * 9), width * 0.1, height * 0.17) : Math.min(width / 2 - 130, height / 2 - 70)
+    const r = split ? Math.min(Math.max(54, capacity * 8.5), width * 0.095, height * 0.15) : Math.min(width / 2 - 130, height / 2 - 70)
     const quiet = false
-    ring = { r, quiet, capacity, cx: split ? width - r - 118 : width / 2, cy: split ? r + 62 : height / 2 - 5 }
-    // The area the ring and its labels take up beside the semicircle; nothing is drawn for it.
+    ring = { r, quiet, capacity, cx: split ? width - r - 114 : width / 2, cy: split ? r + 58 : height / 2 - 5 }
     if (split) {
-      const pad = quiet ? 24 : 104
+      const pad = 100
       ring.area = { x: ring.cx - r - pad, y: ring.cy - r - 44, width: 2 * (r + pad), height: 2 * r + 72 }
     }
   }
   if (external.length) {
-    let r = Math.min(height * 0.39, split ? width * 0.25 : width / 2 - 150)
+    let r = Math.min(height * 0.37, split ? width * 0.23 : width / 2 - 150)
     const cx = split ? width * 0.4 : width / 2
-    let cy = Math.min(height * 0.56, height - r - 46)
-    // External labels reach about 110px right of their node, and the ring's left labels about 100px left of it.
-    // Where those bands share rows, slide the semicircle down, then shrink it, until they clear.
+    let cy = Math.min(height * 0.55, height - r - 44)
     if (ring && split) {
       const bottom = ring.area.y + ring.area.height, left = ring.area.x + 8
       const reach = () => {
         const dy = Math.max(0, cy - bottom)
         return dy >= r ? -Infinity : cx + Math.sqrt(r * r - dy * dy) + 110
       }
-      while (reach() > left && cy + r < height - 46) cy += 4
-      while (reach() > left && r > 80) { r -= 4; cy = Math.min(cy, height - r - 46) }
+      while (reach() > left && cy + r < height - 44) cy += 4
+      while (reach() > left && r > 80) { r -= 4; cy = Math.min(cy, height - r - 44) }
     }
     const leftRaw = graph.nodes.filter(n => externalIDs.has(n.id) && n.kind !== 'remote')
     const rightRaw = graph.nodes.filter(n => externalIDs.has(n.id) && n.kind === 'remote')
@@ -173,11 +167,10 @@ export function layoutActivity(graph, width, height, previous = []) {
       placeSlots(side, 'external', remembered).forEach(({ node: n, slot }) => {
         const y = -r + slot * 2 * r
         const x = Math.sqrt(Math.max(0, r * r - y * y)) * (remote ? 1 : -1)
-        // Below about 28px between rows there is no room for a second line with the rate.
         nodes.push({ ...n, key: `external:${n.id}`, slot, x: cx + x, y: cy + y, cx, cy, right: remote, compact: false, tight: 2 * r / side.length < 28, load: loads.get(n.id) ?? 0 })
       })
-      arcs.push(`M${cx},${cy - r} A${r},${r} 0 0,${remote ? 1 : 0} ${cx},${cy + r}`)
-      captions.push({ text: remote ? 'External' : 'On this Mac', x: cx + (remote ? 1 : -1) * r * 0.65, y: cy - r - 22 })
+      arcs.push({ d: `M${cx},${cy - r} A${r},${r} 0 0,${remote ? 1 : 0} ${cx},${cy + r}`, remote })
+      captions.push({ text: remote ? 'EXTERNAL' : 'ON THIS MAC', x: cx + (remote ? 1 : -1) * r * 0.65, y: cy - r - 18, cls: remote ? 'remote-cap' : '' })
     }
   }
   if (ring) {
@@ -188,9 +181,9 @@ export function layoutActivity(graph, width, height, previous = []) {
       nodes.push({ ...n, key: `local:${n.id}`, slot, ringCapacity: ring.capacity, x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r,
         cx, cy, right: Math.cos(angle) >= 0, compact: split, quiet: false, load: loads.get(n.id) ?? 0 })
     })
-    circles.push({ cx, cy, r })
-    captions.push({ text: 'Inside this Mac', x: cx, y: cy - r - 22 })
-    summaries.push({ text: `${internal.reduce((sum, l) => sum + l.connections, 0)} connections`, x: cx, y: cy + 4 })
+    const localConns = internal.reduce((sum, l) => sum + l.connections, 0)
+    circles.push({ cx, cy, r: r + 10, cls: 'local-halo' })
+    captions.push({ text: `INSIDE THIS MAC · ${localConns} CONN`, x: cx, y: cy - r - 22, cls: 'local-cap' })
   }
   return { nodes, arcs, circles, captions, summaries }
 }
@@ -200,71 +193,77 @@ export function mountMonitoring(root) {
   root.classList.add('monitoring-board')
   const panel = document.createElement('div')
   panel.className = 'monitoring-root'
-  panel.dataset.palette = 'pantone'
-  let style = 'lake'
+  let mode = 'prism'
   try {
-    const param = new URLSearchParams(location.search).get('style')
-    const saved = localStorage.getItem('skyeye.monitorStyle')
-    if (param === 'glass' || param === 'lake') style = param
-    else if (saved === 'glass' || saved === 'lake') style = saved
+    const params = new URLSearchParams(location.search)
+    const param = params.get('mode')
+    const saved = localStorage.getItem('skyeye.monitorMode')
+    if (params.has('3d')) mode = '3d'
+    else if (MODES.includes(param)) mode = param
+    else if (MODES.includes(saved)) mode = saved
   } catch {}
-  panel.dataset.style = style
+  panel.dataset.mode = mode
+
   panel.innerHTML = `
-    <div class="monitor-metrics">
-      <div><div class="metric-head"><span class="metric-label">Download</span><span class="spark-peak" data-peak="received"></span></div><strong data-metric="received">—</strong><svg class="metric-spark" data-spark="received" viewBox="0 0 72 18" preserveAspectRatio="none" role="slider" aria-label="Download last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><line class="spark-cursor" y1="0" y2="18" hidden></line></svg></div>
-      <div><div class="metric-head"><span class="metric-label">Upload</span><span class="spark-peak" data-peak="sent"></span></div><strong data-metric="sent">—</strong><svg class="metric-spark" data-spark="sent" viewBox="0 0 72 18" preserveAspectRatio="none" role="slider" aria-label="Upload last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><line class="spark-cursor" y1="0" y2="18" hidden></line></svg></div>
-      <div><div class="metric-head"><span class="metric-label">Inside this Mac</span><span class="spark-peak" data-peak="internalRate"></span></div><strong data-metric="internalRate">—</strong><svg class="metric-spark" data-spark="internalRate" viewBox="0 0 72 18" preserveAspectRatio="none" role="slider" aria-label="Inside this Mac last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><line class="spark-cursor" y1="0" y2="18" hidden></line></svg></div>
-      <div class="metric-count"><span class="metric-label">Connections</span><strong data-metric="connections">—</strong></div>
-    </div>
-    <div class="monitor-controls">
-      <div class="monitor-navigation"><div class="monitor-view" role="group" aria-label="View">
-        <button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button>
-      </div><div class="monitor-style" role="group" aria-label="Style">
-        <button data-style-choice="lake" aria-pressed="${style === 'lake'}">Lake</button><button data-style-choice="glass" aria-pressed="${style === 'glass'}">Glass</button>
-      </div></div>
-      <div class="monitor-tools">
-        <input class="monitor-search" type="search" placeholder="Find a program, host or port" aria-label="Find a program, host or port">
-        <div class="monitor-sampler">
-          <i class="sampler-dot" aria-hidden="true"></i>
-          <span class="sampler-status">Connecting…</span>
-          <button class="sampler-toggle" title="Pause or resume (Space)">Pause</button>
+    <header class="monitor-header">
+      <div class="monitor-metrics">
+        <div class="metric-cell">
+          <div><span class="metric-label"><i class="metric-swatch"></i>Download</span><strong data-metric="received">—</strong></div>
+          <svg class="metric-spark" data-spark="received" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Download last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
+        </div>
+        <div class="metric-cell">
+          <div><span class="metric-label"><i class="metric-swatch up"></i>Upload</span><strong data-metric="sent">—</strong></div>
+          <svg class="metric-spark" data-spark="sent" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Upload last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
+        </div>
+        <div class="metric-cell">
+          <div><span class="metric-label"><i class="metric-swatch local"></i>Inside this Mac</span><strong data-metric="internalRate">—</strong></div>
+          <svg class="metric-spark" data-spark="internalRate" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Inside this Mac last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
+        </div>
+        <div class="metric-cell metric-count">
+          <div><span class="metric-label">Active</span><strong><span data-metric="programs">—</span><small><span data-metric="connections">—</span> conn</small></strong></div>
         </div>
       </div>
-    </div>
+      <div class="monitor-tools">
+        <div class="monitor-modes" role="group" aria-label="View">
+          <button data-mode="prism" data-view="2d" aria-pressed="${mode === 'prism'}" title="2D view (2)">2D</button>
+          <button data-mode="3d" data-view="3d" aria-pressed="${mode === '3d'}" title="3D sphere (3)">3D</button>
+        </div>
+        <input class="monitor-search" type="search" placeholder="Filter app, host or port" aria-label="Find a program, host or port">
+        <button class="sampler-chip" title="Pause or resume (Space)"><i class="sampler-dot" aria-hidden="true"></i><span class="sampler-status">Connecting…</span></button>
+      </div>
+    </header>
     <div class="monitor-body">
-      <div class="monitor-canvas"><div class="stage-heading"><small></small></div><svg class="monitor-map" role="img" aria-label="Live network connections"></svg>
-        <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
-        <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
-        <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
-        <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
-        <div class="monitor-legend"><span class="legend-local">Inside this Mac</span><span class="legend-remote">External</span><span class="legend-pulse">Traffic moving now</span><span class="monitor-freshness">Waiting for samples</span></div>
+      <div class="monitor-stage">
+        <div class="monitor-canvas">
+          <svg class="monitor-map" role="img" aria-label="Live network connections"></svg>
+          <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
+          <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
+          <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
+          <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
+          <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Inside this Mac</span><span class="monitor-freshness">Waiting for samples</span></div>
+        </div>
       </div>
       <aside class="monitor-detail"><div class="detail-heading"></div><div class="detail-content"></div></aside>
     </div>`
   root.append(panel)
+
   const map = d3.select(panel.querySelector('.monitor-map'))
   const defs = map.append('defs')
-  const nodeGrad = defs.append('radialGradient').attr('id', 'glass-node-grad').attr('cx', '32%').attr('cy', '28%').attr('r', '72%')
-  nodeGrad.append('stop').attr('offset', '0%').attr('stop-color', '#ffffff')
-  nodeGrad.append('stop').attr('offset', '65%').attr('stop-color', '#f6f9fc')
-  nodeGrad.append('stop').attr('offset', '100%').attr('stop-color', '#e8eef5')
-  const nodeShadow = defs.append('filter').attr('id', 'glass-node-shadow').attr('x', '-35%').attr('y', '-35%').attr('width', '170%').attr('height', '170%')
-  nodeShadow.append('feDropShadow').attr('dx', '0').attr('dy', '1').attr('stdDeviation', '1.4').attr('flood-color', '#10181e').attr('flood-opacity', '0.07')
   const scene = map.append('g')
   const guides = scene.append('g').attr('class', 'monitor-guides')
   const paths = scene.append('g')
-  const glassLayer = scene.append('g').attr('class', 'monitor-glass-layer').attr('aria-hidden', 'true')
   const particles = scene.append('g').attr('class', 'monitor-particles').attr('aria-hidden', 'true')
   const foreground = scene.append('g').attr('class', 'monitor-foreground').attr('pointer-events', 'none').attr('aria-hidden', 'true')
   const peers = scene.append('g')
-  const center = scene.append('g').attr('class', 'monitor-center')
+
   let sample = null, scrubSample = null, projected = null, selected = null, hovered = null
-  let query = '', focus = null, mode = '2d'
+  let query = '', focus = null
   let width = 800, height = 600, destroyed = false, animation = 0, lastTick = 0
   let lastFreshness = null, samplerRunning = true, samplerStatus = 'Connecting…'
   const positions = new Map()
   let mainNodes = [], flatNodes = []
-  let trend = [], snapshots = [], showQuiet = false, alerts = []
+  let trend = [], snapshots = [], showQuiet = false, alerts = [], alertsExpanded = false
+
   const post = message => window.webkit?.messageHandlers?.skyeye?.postMessage(message)
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   const currentSample = () => scrubSample ?? sample
@@ -276,14 +275,17 @@ export function mountMonitoring(root) {
     return s.active !== false && Date.now() - s.at < 5000
   }
   const visibleRate = value => fresh() && !currentSample()?.warmingUp ? value : 0
+  const shownRate = value => fresh() && !currentSample()?.warmingUp ? rate(value) : '—'
+
   const heading = panel.querySelector('.detail-heading')
   const content = panel.querySelector('.detail-content')
+  const detailAside = panel.querySelector('.monitor-detail')
   const globeCanvas = panel.querySelector('.monitor-globe')
   const orbitButton = panel.querySelector('[data-orbit]')
   const searchInput = panel.querySelector('.monitor-search')
   const samplerDot = panel.querySelector('.sampler-dot')
   const samplerStatusEl = panel.querySelector('.sampler-status')
-  const samplerToggle = panel.querySelector('.sampler-toggle')
+  const samplerChip = panel.querySelector('.sampler-chip')
   const pausedBanner = panel.querySelector('.monitor-paused')
   const pausedText = panel.querySelector('.paused-text')
   const pausedAction = panel.querySelector('.paused-action')
@@ -326,32 +328,24 @@ export function mountMonitoring(root) {
     samplerDot.classList.toggle('scrub', isScrubbing)
     if (isScrubbing) {
       const ago = Math.max(0, Math.round(((sample?.at ?? Date.now()) - scrubSample.at) / 1000))
-      samplerStatusEl.textContent = ago ? `History · ${ago}s ago` : 'History'
-      samplerToggle.textContent = 'Live'
+      samplerStatusEl.textContent = ago ? `${ago}s ago · Live` : 'History · Live'
     } else {
-      samplerStatusEl.textContent = samplerStatus
-      samplerToggle.textContent = samplerRunning ? 'Pause' : 'Resume'
+      samplerStatusEl.textContent = samplerRunning ? 'Live' : 'Paused'
     }
   }
 
   function togglePause() {
-    if (scrubSample) {
-      scrubSample = null
-      paint()
-      return
-    }
+    if (scrubSample) { scrubSample = null; paint(); return }
     if (window.webkit?.messageHandlers?.skyeye) {
       post({ type: 'pause' })
     } else if (window.SkyEyeMonitoringDemo) {
       if (samplerRunning) {
         window.SkyEyeMonitoringDemo.pause()
-        samplerRunning = false
-        samplerStatus = 'Paused'
+        samplerRunning = false; samplerStatus = 'Paused'
         if (sample) sample = { ...sample, active: false }
       } else {
         window.SkyEyeMonitoringDemo.resume()
-        samplerRunning = true
-        samplerStatus = 'Live · 1s'
+        samplerRunning = true; samplerStatus = 'Live · 1s'
         if (sample) sample = { ...sample, active: true }
       }
       paint()
@@ -366,28 +360,69 @@ export function mountMonitoring(root) {
     el._copyTimer = setTimeout(() => el.classList.remove('copied'), 1200)
   }
 
-  // The panel is rebuilt only when what it lists changes; each sample then updates its numbers in place,
-  // so hover, focus and scroll position survive the one-second refresh.
+  function findAlertNode(program) {
+    const nodes = currentSample()?.nodes ?? []
+    const needle = program.toLocaleLowerCase()
+    return nodes.find(n => n.name === program) ?? nodes.find(n => n.name.toLocaleLowerCase() === needle) ?? null
+  }
+
+  function buildAlertItems(container) {
+    for (const alert of alerts) {
+      const item = document.createElement('div'); item.className = 'alert-item'
+      const name = button(alert.program, () => {
+        const match = findAlertNode(alert.program)
+        if (match) { selected = match.id; focus = match.id; query = ''; searchInput.value = ''; paint() }
+        else { query = alert.program; searchInput.value = alert.program; selected = null; focus = null; paint() }
+      }, 'alert-program')
+      name.title = `Focus ${alert.program}`
+      name.addEventListener('mouseenter', () => { const m = findAlertNode(alert.program); if (m) { hovered = m.id; highlight() } })
+      name.addEventListener('mouseleave', () => { const m = findAlertNode(alert.program); if (m && hovered === m.id) { hovered = null; highlight() } })
+      const text = document.createElement('p'); text.textContent = alert.text
+      const actions = document.createElement('div'); actions.className = 'alert-actions'
+      actions.append(button('Trust', () => post({ type: 'alert', action: 'trust', program: alert.program })))
+      if (alert.muted) {
+        const muted = document.createElement('span'); muted.textContent = 'Muted 24h'; actions.append(muted)
+      } else {
+        actions.append(button('Mute 24h', () => post({ type: 'alert', action: 'mute', program: alert.program })))
+      }
+      item.append(name, text, actions)
+      container.append(item)
+    }
+  }
+
+  function alertFoldSection() {
+    const wrap = document.createElement('div'); wrap.className = 'monitor-alerts-fold'
+    const head = button('', () => { alertsExpanded = !alertsExpanded; detailKey = ''; details() }, 'alerts-fold-head')
+    const left = document.createElement('span'); left.textContent = alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`
+    const right = document.createElement('span'); right.textContent = alertsExpanded ? 'Hide ▴' : 'Details ▾'
+    head.append(left, right)
+    const sub = document.createElement('div'); sub.className = 'alerts-fold-sub'
+    sub.textContent = alerts.map(a => a.program).join(' · ')
+    wrap.append(head, sub)
+    if (alertsExpanded) {
+      const body = document.createElement('div'); body.className = 'alerts-fold-body'
+      buildAlertItems(body)
+      wrap.append(body)
+    }
+    return wrap
+  }
+
   let detailKey = '', detailRows = new Map()
-  const shownRate = value => fresh() && !currentSample()?.warmingUp ? rate(value) : '—'
 
   function meterRow(item, onClick) {
     const row = button('', onClick, 'activity-row')
     row.addEventListener('mouseenter', () => { hovered = item.id; highlight() })
     row.addEventListener('mouseleave', () => { if (hovered === item.id) { hovered = null; highlight() } })
-    const badge = document.createElement('span'); badge.className = 'row-icon'; badge.setAttribute('aria-hidden', 'true')
-    const iconEl = createServiceIconElement(item.name)
-    if (iconEl) badge.append(iconEl)
-    else { const m = document.createElement('span'); m.textContent = serviceMonogram(item.name); badge.append(m) }
     const words = document.createElement('span'); words.className = 'row-names'
     const name = document.createElement('b'), sub = document.createElement('span')
     name.textContent = item.name; sub.textContent = item.detail
     words.append(name, sub)
     const number = document.createElement('small')
+    const track = document.createElement('span'); track.className = 'row-meter-track'
     const meter = document.createElement('span'); meter.className = 'row-meter'
     const ext = document.createElement('i'), loc = document.createElement('i')
-    loc.className = 'local'; meter.append(ext, loc)
-    row.append(badge, words, number, meter)
+    loc.className = 'local'; meter.append(ext, loc); track.append(meter)
+    row.append(words, number, track)
     detailRows.set(item.id, { number, meter, ext, loc })
     return row
   }
@@ -402,73 +437,30 @@ export function mountMonitoring(root) {
     }
   }
 
-  function findAlertNode(program) {
-    const nodes = currentSample()?.nodes ?? []
-    const needle = program.toLocaleLowerCase()
-    return nodes.find(n => n.name === program) ?? nodes.find(n => n.name.toLocaleLowerCase() === needle) ?? null
-  }
-
-  // Alerts from SkyEye's background scans, with what the user can do about each program.
-  function alertSection() {
-    const section = document.createElement('section')
-    section.className = 'monitor-alerts'
-    const title = document.createElement('h4')
-    title.textContent = alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`
-    section.append(title)
-    for (const alert of alerts) {
-      const item = document.createElement('div'); item.className = 'alert-item'
-      const name = button(alert.program, () => {
-        const match = findAlertNode(alert.program)
-        if (match) {
-          selected = match.id; focus = match.id; query = ''; searchInput.value = ''; paint()
-        } else {
-          query = alert.program; searchInput.value = alert.program; selected = null; focus = null; paint()
-        }
-      }, 'alert-program')
-      name.title = `Focus ${alert.program}`
-      name.addEventListener('mouseenter', () => {
-        const match = findAlertNode(alert.program)
-        if (match) { hovered = match.id; highlight() }
-      })
-      name.addEventListener('mouseleave', () => {
-        const match = findAlertNode(alert.program)
-        if (match && hovered === match.id) { hovered = null; highlight() }
-      })
-      const text = document.createElement('p'); text.textContent = alert.text
-      const actions = document.createElement('div'); actions.className = 'alert-actions'
-      actions.append(button('Trust', () => post({ type: 'alert', action: 'trust', program: alert.program })))
-      if (alert.muted) {
-        const muted = document.createElement('span'); muted.textContent = 'Muted for a day'; actions.append(muted)
-      } else {
-        actions.append(button('Mute for a day', () => post({ type: 'alert', action: 'mute', program: alert.program })))
-      }
-      item.append(name, text, actions)
-      section.append(item)
-    }
-    return section
-  }
-
   function details() {
     const active = currentSample()
     if (!active || !projected) return
     const node = projected.nodes.find(n => n.id === selected)
     const link = projected.links.find(l => l.id === selected)
     const names = new Map(projected.nodes.map(n => [n.id, n.name]))
+
+    detailAside.classList.toggle('open', Boolean(node || link))
+
     let items = [], hidden = 0
     if (!node && !link) {
       const all = programRows(projected)
       const busy = all.filter(g => g.total > 0)
-      items = showQuiet ? all : busy.slice(0, 8)
+      items = showQuiet ? all : busy.slice(0, 9)
       hidden = all.length - items.length
     } else if (node && !node.members) {
       items = projected.links.filter(l => l.from === node.id || l.to === node.id).map(l => {
         const other = l.from === node.id ? l.to : l.from
-        return { id: l.id, name: names.get(other), detail: `${l.connections} connections${l.local ? ' · inside this Mac' : ''}`,
+        return { id: l.id, name: names.get(other), detail: `${l.connections} conn${l.local ? ' · local' : ''}`,
           total: total(l), external: l.local ? 0 : total(l), local: l.local ? total(l) : 0 }
       }).sort((a, b) => b.total - a.total)
     }
     const maximum = Math.max(1, ...items.map(i => visibleRate(i.total)))
-    const key = JSON.stringify([selected, focus, showQuiet, node?.members?.length, link?.hosts.length, items.map(i => i.id), hidden, projected.links.length, alerts.map(a => a.id + a.muted)])
+    const key = JSON.stringify([mode, selected, focus, showQuiet, alertsExpanded, node?.members?.length, link?.hosts.length, items.map(i => i.id), hidden, projected.connections, alerts.map(a => a.id + a.muted)])
     if (key === detailKey) {
       fillRows(items, maximum)
       if (link) content.querySelectorAll('.detail-direction b').forEach((b, i) => { b.textContent = shownRate(i ? link.received : link.sent) })
@@ -480,10 +472,11 @@ export function mountMonitoring(root) {
     content.replaceChildren()
     if (selected || focus) heading.append(button('← All programs', () => { selected = null; focus = null; paint() }, 'detail-back'))
     const title = document.createElement('h3')
+    if (node || link) title.className = 'item-title'
     title.textContent = node?.name ?? (link ? `${names.get(link.from)} ↔ ${names.get(link.to)}` : 'Programs')
     if (!node && !link) {
       const count = document.createElement('span'); count.className = 'activity-count'
-      count.textContent = `${projected.links.length} connections`
+      count.textContent = `${projected.connections} conn`
       title.append(count)
     }
     heading.append(title)
@@ -493,13 +486,13 @@ export function mountMonitoring(root) {
     }
     if (node) {
       const p = document.createElement('p'); p.className = 'detail-meta'
-      p.textContent = node.pids?.length ? `PID ${node.pids.join(', ')}` : node.kind === 'remote' ? 'External destination' : 'Local endpoint · process unavailable'
+      p.textContent = node.pids?.length ? `PID ${node.pids.join(', ')}` : node.kind === 'remote' ? 'External destination' : 'Local endpoint'
       heading.append(p)
       if (focus !== node.id) heading.append(button('Show only this', () => { focus = node.id; paint() }, 'detail-focus'))
     }
     if (link) {
       const info = document.createElement('p'); info.className = 'detail-meta'
-      info.textContent = `${link.local ? 'Inside this Mac' : 'External'} · ${link.connections} connections · ${link.protocols.join(', ')}`
+      info.textContent = `${link.local ? 'Inside this Mac' : 'External'} · ${link.connections} conn · ${link.protocols.join(', ')}`
       content.append(info)
       for (const [label, value] of [[`${names.get(link.from)} → ${names.get(link.to)}`, link.sent], [`${names.get(link.to)} → ${names.get(link.from)}`, link.received]]) {
         const p = document.createElement('p'); p.className = 'detail-direction'
@@ -516,12 +509,12 @@ export function mountMonitoring(root) {
       if (link.hosts.length > 80) { const p = document.createElement('p'); p.className = 'detail-meta'; p.textContent = `+${link.hosts.length - 80} addresses`; content.append(p) }
       return
     }
-    if (!node && alerts.length) content.append(alertSection())
+    if (!node && alerts.length) content.append(alertFoldSection())
     for (const item of items) {
       content.append(meterRow(item, () => { selected = item.id; detailKey = ''; details(); highlight() }))
     }
     fillRows(items, maximum)
-    if (!node && hidden > 0) content.append(button(`${hidden} more programs`, () => { showQuiet = true; detailKey = ''; details() }, 'quiet-toggle'))
+    if (!node && hidden > 0) content.append(button(`${hidden} more`, () => { showQuiet = true; detailKey = ''; details() }, 'quiet-toggle'))
     else if (!node && showQuiet) content.append(button('Show less', () => { showQuiet = false; detailKey = ''; details() }, 'quiet-toggle'))
     if (!items.length) {
       const p = document.createElement('p'); p.className = 'detail-meta'
@@ -537,17 +530,16 @@ export function mountMonitoring(root) {
     for (const l of projected?.links ?? []) if (l.from === id || l.to === id) { related.add(l.from); related.add(l.to) }
     paths.selectAll('.monitor-link').classed('dim', l => Boolean(id && l.id !== id && l.from !== id && l.to !== id))
       .classed('emphasized', l => Boolean(id && (l.id === id || l.from === id || l.to === id)))
-    glassLayer.selectAll('g.glass-link').classed('dim', l => Boolean(id && l.id !== id && l.from !== id && l.to !== id))
     particles.selectAll('g.pulse-link').classed('dim', l => Boolean(id && l.id !== id && l.from !== id && l.to !== id))
     peers.selectAll('g.monitor-peer').classed('dim', n => Boolean(id && !related.has(n.id)))
       .classed('picked', n => n.id === id)
     const front = (projected?.links ?? []).map((link, index) => ({ link, index })).filter(d => linkHighlighted(d.link, id))
     foreground.selectAll('g').data(front, d => d.link.id).join('g')
-      .selectAll('use').data(d => ['monitor-line', 'monitor-surface', 'monitor-flow'].map(prefix => `#${prefix}-${d.index}`))
+      .selectAll('use').data(d => ['monitor-line', 'monitor-flow'].map(prefix => `#${prefix}-${d.index}`))
       .join('use').attr('href', d => d)
   }
 
-  function geometry(link) {
+  function prismGeometry(link) {
     const area = link.local ? 'local' : 'external'
     const a = positions.get(`${area}:${link.from}`), b = positions.get(`${area}:${link.to}`)
     if (!a || !b) return ''
@@ -559,7 +551,7 @@ export function mountMonitoring(root) {
       const bend = (b.x - a.x) * 0.44
       return `M${a.x},${a.y} C${a.x + bend},${a.y} ${b.x - bend},${b.y} ${b.x},${b.y}`
     }
-    return `M${a.x},${a.y} C${a.cx + (a.x - a.cx) * 0.2},${a.cy + (a.y - a.cy) * 0.2} ${b.cx + (b.x - b.cx) * 0.2},${b.cy + (b.y - b.cy) * 0.2} ${b.x},${b.y}`
+    return `M${a.x},${a.y} C${a.cx + (a.x - a.cx) * 0.22},${a.cy + (a.y - a.cy) * 0.22} ${b.cx + (b.x - b.cx) * 0.22},${b.cy + (b.y - b.cy) * 0.22} ${b.x},${b.y}`
   }
 
   function paint() {
@@ -580,115 +572,106 @@ export function mountMonitoring(root) {
   function paintFlat() {
     const layout = layoutActivity(projected, width, height, query || focus ? [] : flatNodes)
     if (!query && !focus) flatNodes = layout.nodes
-    guides.selectAll('path').data(layout.arcs).join('path').attr('d', d => d)
-    guides.selectAll('circle').data(layout.circles).join('circle').attr('cx', d => d.cx).attr('cy', d => d.cy).attr('r', d => d.r)
-    guides.selectAll('text').data(layout.captions).join('text').attr('x', d => d.x).attr('y', d => d.y)
-      .attr('text-anchor', 'middle').text(d => d.text)
-    center.selectAll('text').data(layout.summaries).join('text').attr('class', 'center-count')
-      .attr('x', d => d.x).attr('y', d => d.y).text(d => d.text)
+    const linksToDraw = projected.links
+
+    guides.selectAll('path').data(layout.arcs).join('path')
+      .attr('d', d => typeof d === 'string' ? d : d.d)
+      .attr('class', d => d.remote ? 'remote-arc' : '')
+    guides.selectAll('circle').data(layout.circles).join('circle')
+      .attr('cx', d => d.cx).attr('cy', d => d.cy).attr('r', d => d.r)
+      .attr('class', d => d.cls ?? '')
+    guides.selectAll('text').data(layout.captions).join('text')
+      .attr('x', d => d.x).attr('y', d => d.y)
+      .attr('text-anchor', d => d.anchor ?? 'middle')
+      .attr('class', d => d.cls ?? '')
+      .text(d => d.text)
+      .raise()
+
     positions.clear()
     for (const n of layout.nodes) positions.set(n.key, n)
-    const maxRate = Math.max(1, ...projected.links.map(total))
-    const dominant = new Set([...projected.links].filter(l => total(l) > 0).sort((a, b) => total(b) - total(a)).slice(0, 4).map(l => l.id))
-    const line = paths.selectAll('path').data(projected.links, l => l.id)
-    line.exit().filter(function() { return !this.classList.contains('departing') }).classed('departing', true)
-      .interrupt().transition().duration(650).style('opacity', 0).remove()
-    const enter = line.enter().append('path').attr('class', 'monitor-link').attr('d', geometry).style('opacity', 0)
+
+    const maxRate = Math.max(1, ...linksToDraw.map(total))
+    const dominant = new Set([...linksToDraw].filter(l => total(l) > 0).sort((a, b) => total(b) - total(a)).slice(0, 3).map(l => l.id))
+    const linkPath = l => prismGeometry(l)
+    const linkWidth = l => {
+      const speed = visibleRate(total(l))
+      return speed > 0 ? 1.8 + Math.sqrt(speed / maxRate) * 6.4 : 1.4
+    }
+
+    const line = paths.selectAll('path').data(linksToDraw, l => l.id)
+    line.exit().remove()
+    const enter = line.enter().append('path').attr('class', 'monitor-link').attr('d', linkPath)
       .on('mouseenter', (_, l) => { hovered = l.id; highlight() })
       .on('mouseleave', () => { hovered = null; highlight() })
-      .on('click', (_, l) => { selected = selected === l.id ? null : l.id; details(); highlight() })
-    const merged = enter.merge(line).attr('id', (_, i) => `monitor-line-${i}`).classed('departing', false).classed('local', l => l.local)
-      .classed('carrying', l => visibleRate(total(l)) > 0).classed('dominant', l => dominant.has(l.id) && visibleRate(total(l)) > 0)
+      .on('click', (_, l) => { selected = selected === l.id ? null : l.id; detailKey = ''; details(); highlight() })
+    const merged = enter.merge(line).attr('id', (_, i) => `monitor-line-${i}`)
+      .classed('local', l => l.local)
+      .classed('carrying', l => visibleRate(total(l)) > 0)
+      .classed('dominant', l => dominant.has(l.id) && visibleRate(total(l)) > 0)
     const names = new Map(projected.nodes.map(n => [n.id, n.name]))
     merged.attr('data-tip', l => `${names.get(l.from)} → ${names.get(l.to)}  ${shownRate(l.sent)}\n${names.get(l.to)} → ${names.get(l.from)}  ${shownRate(l.received)}\n${l.connections} connections · ${l.protocols.join('/')}`)
-    merged.interrupt().transition().duration(650).style('opacity', 1).attr('d', geometry)
-      .attr('stroke-width', l => {
-        const speed = visibleRate(total(l))
-        return connectionWidth(speed, maxRate)
-      })
-    const dots = peers.selectAll('g.monitor-peer').data(layout.nodes, n => n.key)
-    dots.exit().filter(function() { return !this.classList.contains('departing') }).classed('departing', true)
-      .interrupt().transition().duration(500).style('opacity', 0).remove()
-    const added = dots.enter().append('g').attr('class', 'monitor-peer').style('opacity', 0)
+    merged.attr('d', linkPath).attr('stroke-width', linkWidth)
+
+    const dots = peers.selectAll('g.monitor-peer').data(layout.nodes, n => `${mode}:${n.key}`)
+    dots.exit().remove()
+    const added = dots.enter().append('g').attr('class', 'monitor-peer')
       .attr('transform', n => `translate(${n.x},${n.y})`).attr('tabindex', 0).attr('role', 'button')
       .on('mouseenter', (_, n) => { hovered = n.id; highlight() })
       .on('mouseleave', () => { hovered = null; highlight() })
-      .on('click', (_, n) => { selected = selected === n.id ? null : n.id; details(); highlight() })
-      .on('keydown', (e, n) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = n.id; details(); highlight() } })
-    added.append('circle').attr('class', 'node-halo').attr('r', 13)
-    added.append('circle').attr('class', 'node-core').attr('r', 5.5)
-    added.append('g').attr('class', 'node-icon')
-    added.append('text').attr('class', 'node-monogram')
+      .on('click', (_, n) => { selected = selected === n.id ? null : n.id; detailKey = ''; details(); highlight() })
+      .on('keydown', (e, n) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = n.id; detailKey = ''; details(); highlight() } })
+    added.append('circle').attr('class', 'node-halo').attr('r', 12)
+    added.append('circle').attr('class', 'node-core').attr('r', 5)
     added.append('text').attr('class', 'peer-name')
     added.append('text').attr('class', 'peer-rate')
-    const allDots = added.merge(dots).classed('departing', false).classed('compact', n => n.compact)
-      .classed('busy', n => visibleRate(n.load) > 0).classed('remote', n => n.kind === 'remote')
-      .classed('cluster', n => Boolean(n.members)).classed('local', n => n.key.startsWith('local:')).attr('aria-label', n => `${n.name} · ${n.compact ? 'inside this Mac' : n.kind === 'remote' ? 'external' : 'on this Mac'}`)
-    allDots.interrupt().transition().duration(650).style('opacity', 1)
+
+    const allDots = added.merge(dots)
+      .classed('compact', n => n.compact)
+      .classed('busy', n => visibleRate(n.load) > maxRate * 0.15)
+      .classed('remote', n => n.kind === 'remote')
+      .classed('cluster', n => Boolean(n.members))
+      .classed('local', n => n.key.startsWith('local:'))
+      .attr('aria-label', n => n.name)
       .attr('transform', n => `translate(${n.x},${n.y})`)
-    allDots.select('.node-core').attr('fill', 'url(#glass-node-grad)').attr('r', n => n.compact ? 7.5 : 11)
-    allDots.select('.node-halo').attr('fill', color).attr('r', n => n.compact ? 12 : 16)
-    allDots.each(function(n) {
-      const g = d3.select(this)
-      const iconGroup = g.select('.node-icon')
-      const mono = g.select('.node-monogram')
-      if (n.members) {
-        iconGroup.node().dataset.iconKey = ''
-        iconGroup.node().replaceChildren()
-        mono.text('')
-        return
-      }
-      const drew = renderServiceIconSVG(iconGroup.node(), n.name)
-      if (drew) {
-        const s = n.compact ? 0.62 : 0.84
-        iconGroup.attr('transform', `scale(${s}) translate(-8,-8)`)
-        mono.text('')
-      } else {
-        mono.text(serviceMonogram(n.name))
-      }
-    })
+
+    allDots.select('.node-core')
+      .attr('r', n => n.compact ? 3.8 : visibleRate(n.load) > maxRate * 0.2 ? 6 : 4.6)
+    allDots.select('.node-halo')
+      .attr('fill', n => n.key.startsWith('local:') ? 'var(--local)' : n.kind === 'remote' ? 'var(--accent)' : 'var(--ink)')
+
     const counts = new Map()
     for (const l of projected.links) for (const id of new Set([l.from, l.to])) counts.set(id, (counts.get(id) ?? 0) + l.connections)
     allDots.attr('data-tip', n => `${n.name}\n${shownRate(n.load)} · ${counts.get(n.id) ?? 0} connections`)
-    allDots.select('.peer-name').attr('x', n => {
-      const off = n.compact ? 12 : 17
-      return n.right ? off : -off
-    }).attr('dy', n => !n.compact && !n.tight && visibleRate(n.load) > 0 ? '-0.2em' : '0.35em').attr('text-anchor', n => n.right ? 'start' : 'end')
-      .text(n => shortName(n, n.compact ? 18 : width < 740 ? 20 : 27))
-    allDots.select('.peer-rate').attr('x', n => (n.right ? 1 : -1) * 18).attr('y', 13)
-      .attr('text-anchor', n => n.right ? 'start' : 'end').text(n => !n.compact && !n.tight && visibleRate(n.load) > 0 ? rate(n.load) : '')
-    const glassLinks = glassLayer.selectAll('g.glass-link').data(projected.links, l => l.id).join('g').attr('class', 'glass-link').attr('id', (_, i) => `monitor-surface-${i}`)
-    glassLinks.each(function() {
+
+    allDots.each(function(n) {
       const g = d3.select(this)
-      if (g.select('.glass-core').empty()) {
-        g.append('path').attr('class', 'glass-core')
-        g.append('path').attr('class', 'glass-sheen').attr('transform', 'translate(0,-0.65)')
-      }
+      const off = n.compact ? 9 : 12
+      const x = n.right ? off : -off
+      const anchor = n.right ? 'start' : 'end'
+      const label = shortName(n, n.compact ? 16 : width < 780 ? 18 : 24)
+      g.select('.peer-name').attr('x', x).attr('dy', '0.35em').attr('text-anchor', anchor).text(label)
+      g.select('.peer-rate').text('')
     })
-    // One continuous tapered ribbon + linearGradient directly under <defs> per direction (no stepped segments).
-    const gradData = projected.links.flatMap((l, idx) => [true, false].map(forward => ({ id: `pg-${idx}-${forward ? 'f' : 'r'}`, local: l.local })))
+
+    const gradData = linksToDraw.flatMap((l, idx) => [true, false].map(forward => ({ id: `pg-${idx}-${forward ? 'f' : 'r'}` })))
     const grads = defs.selectAll('linearGradient.pulse-grad').data(gradData, d => d.id).join('linearGradient')
       .attr('class', 'pulse-grad').attr('id', d => d.id).attr('gradientUnits', 'userSpaceOnUse')
-    grads.each(function(d) {
+    grads.each(function() {
       const g = d3.select(this)
       if (g.select('stop').empty()) {
-        g.append('stop').attr('offset', '0%').attr('stop-opacity', '0')
-        g.append('stop').attr('offset', '45%').attr('stop-opacity', '0.35')
-        g.append('stop').attr('offset', '84%').attr('stop-opacity', '0.86')
-        g.append('stop').attr('offset', '100%').attr('stop-opacity', '1')
+        g.append('stop').attr('offset', '0%').attr('stop-color', '#ffffff').attr('stop-opacity', '0')
+        g.append('stop').attr('offset', '45%').attr('stop-color', '#ffffff').attr('stop-opacity', '0.4')
+        g.append('stop').attr('offset', '85%').attr('stop-color', '#ffffff').attr('stop-opacity', '0.92')
+        g.append('stop').attr('offset', '100%').attr('stop-color', '#ffffff').attr('stop-opacity', '1')
       }
-      g.selectAll('stop').style('stop-color', d.local ? 'var(--pulse-local)' : 'var(--pulse)')
     })
-    const moving = particles.selectAll('g.pulse-link').data(projected.links, l => l.id).join('g').attr('class', 'pulse-link').attr('id', (_, i) => `monitor-flow-${i}`)
+    const moving = particles.selectAll('g.pulse-link').data(linksToDraw, l => l.id).join('g').attr('class', 'pulse-link').attr('id', (_, i) => `monitor-flow-${i}`)
     moving.each(function(l, idx) {
-      const group = d3.select(this).classed('local', l.local)
-      group.selectAll('path').data([true, false]).join('path')
-        .attr('class', 'flow-pulse')
-        .attr('data-grad', forward => `pg-${idx}-${forward ? 'f' : 'r'}`)
+      d3.select(this).classed('local', l.local).selectAll('path').data([true, false]).join('path')
+        .attr('class', 'flow-pulse').attr('data-grad', forward => `pg-${idx}-${forward ? 'f' : 'r'}`)
     })
   }
 
-  // Metrics glide to each new sample instead of jumping once a second.
   const shown = new Map()
   function tweenMetric(metric, target) {
     const from = shown.get(metric) ?? target
@@ -701,14 +684,13 @@ export function mountMonitoring(root) {
       metric.replaceChildren(a, b)
     }
     if (reducedMotion.matches || scrubSample || from === target) { d3.select(metric).interrupt(); draw(target); return }
-    d3.select(metric).interrupt().transition().duration(700).ease(d3.easeCubicOut)
+    d3.select(metric).interrupt().transition().duration(600).ease(d3.easeCubicOut)
       .tween('text', () => t => draw(from + (target - from) * t))
   }
 
   function paintReadouts() {
     const active = currentSample()
     const anchorAt = sample?.at ?? active.at
-    panel.querySelector('.stage-heading small').textContent = `${active.nodes.filter(n => n.pids.length).length} programs · ${projected.connections} connections`
     const empty = panel.querySelector('.monitor-empty')
     empty.hidden = projected.links.length > 0
     if (!empty.hidden) {
@@ -721,39 +703,44 @@ export function mountMonitoring(root) {
     if (scrubSample) {
       const ago = Math.max(0, Math.round((anchorAt - scrubSample.at) / 1000))
       pausedText.textContent = ago ? `History · ${ago}s ago` : 'History · latest'
-      pausedAction.hidden = false
-      pausedBanner.hidden = false
+      pausedAction.hidden = false; pausedBanner.hidden = false
     } else if (sample?.active === false) {
       pausedText.textContent = 'Paused · showing the last sample'
-      pausedAction.hidden = true
-      pausedBanner.hidden = false
+      pausedAction.hidden = true; pausedBanner.hidden = false
     } else {
       pausedBanner.hidden = true
     }
-    center.style('display', projected.links.length ? null : 'none')
+
     const history = trend.filter(point => point.at >= anchorAt - 30_000)
-    const scrubX = scrubSample ? Math.max(0, Math.min(72, 72 * (scrubSample.at - anchorAt + 30_000) / 30_000)) : null
+    const scrubX = scrubSample ? Math.max(0, Math.min(56, 56 * (scrubSample.at - anchorAt + 30_000) / 30_000)) : null
     for (const key of ['sent', 'received', 'internalRate']) {
       const metric = panel.querySelector(`[data-metric="${key}"]`)
       if (fresh() && !active.warmingUp) tweenMetric(metric, active[key])
       else { shown.delete(metric); d3.select(metric).interrupt(); metric.textContent = '—' }
       const peak = Math.max(0, ...history.map(point => point[key]))
-      const peakEl = panel.querySelector(`[data-peak="${key}"]`)
-      peakEl.textContent = peak > 0 ? `peak ${rate(peak)}` : ''
       const ceiling = Math.max(1, peak)
-      const xs = history.map(point => (72 * (point.at - anchorAt + 30_000) / 30_000).toFixed(1))
-      const path = history.length > 1 ? history.map((point, i) => `${i ? 'L' : 'M'}${xs[i]},${(16 - 13 * point[key] / ceiling).toFixed(1)}`).join(' ') : ''
-      panel.querySelector(`[data-spark="${key}"] .spark-line`).setAttribute('d', path)
-      panel.querySelector(`[data-spark="${key}"] .spark-area`).setAttribute('d', path ? `${path} L${xs.at(-1)},18 L${xs[0]},18 Z` : '')
-      const cursor = panel.querySelector(`[data-spark="${key}"] .spark-cursor`)
+      const xs = history.map(point => (56 * (point.at - anchorAt + 30_000) / 30_000))
+      const ys = history.map(point => (20 - 17 * point[key] / ceiling))
+      const path = history.length > 1 ? history.map((_, i) => `${i ? 'L' : 'M'}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join(' ') : ''
+      const svg = panel.querySelector(`[data-spark="${key}"]`)
+      svg.querySelector('.spark-line').setAttribute('d', path)
+      svg.querySelector('.spark-area').setAttribute('d', path ? `${path} L${xs.at(-1).toFixed(1)},22 L${xs[0].toFixed(1)},22 Z` : '')
+      const dot = svg.querySelector('.spark-dot')
+      if (history.length > 1) {
+        dot.setAttribute('cx', xs.at(-1).toFixed(1)); dot.setAttribute('cy', ys.at(-1).toFixed(1))
+        dot.removeAttribute('hidden')
+      } else {
+        dot.setAttribute('hidden', '')
+      }
+      const cursor = svg.querySelector('.spark-cursor')
       if (scrubX !== null) {
-        cursor.setAttribute('x1', scrubX.toFixed(1))
-        cursor.setAttribute('x2', scrubX.toFixed(1))
+        cursor.setAttribute('x1', scrubX.toFixed(1)); cursor.setAttribute('x2', scrubX.toFixed(1))
         cursor.removeAttribute('hidden')
       } else {
         cursor.setAttribute('hidden', '')
       }
     }
+    panel.querySelector('[data-metric="programs"]').textContent = active.nodes.filter(n => n.pids.length).length
     panel.querySelector('[data-metric="connections"]').textContent = projected.connections
     details(); highlight()
   }
@@ -775,41 +762,26 @@ export function mountMonitoring(root) {
     let dragging = false
     svg.addEventListener('pointerdown', e => {
       if (e.button !== 0 || !snapshots.length) return
-      dragging = true
-      svg.setPointerCapture(e.pointerId)
-      scrubToClientX(svg, e.clientX)
+      dragging = true; svg.setPointerCapture(e.pointerId); scrubToClientX(svg, e.clientX)
     })
     svg.addEventListener('pointermove', e => { if (dragging) scrubToClientX(svg, e.clientX) })
-    const end = e => {
-      if (!dragging) return
-      dragging = false
-      if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId)
-    }
-    svg.addEventListener('pointerup', end)
-    svg.addEventListener('pointercancel', end)
+    const end = e => { if (!dragging) return; dragging = false; if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId) }
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end)
   })
 
-  function setView(next) {
-    if (mode === next) return
+  function setMode(next) {
+    if (!MODES.includes(next) || mode === next) return
     mode = next; hovered = null
     globeCanvas.removeAttribute('data-tip')
-    panel.dataset.view = mode
-    panel.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === mode)))
+    panel.dataset.mode = mode
+    panel.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)))
+    try { localStorage.setItem('skyeye.monitorMode', mode) } catch {}
+    detailKey = ''
     paint()
   }
 
-  function setStyle(next) {
-    if (style === next) return
-    style = next
-    panel.dataset.style = style
-    panel.querySelectorAll('[data-style-choice]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.styleChoice === style)))
-    try { localStorage.setItem('skyeye.monitorStyle', style) } catch {}
-    paint()
-  }
-
-  panel.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)))
-  panel.querySelectorAll('[data-style-choice]').forEach(b => b.addEventListener('click', () => setStyle(b.dataset.styleChoice)))
-  samplerToggle.addEventListener('click', togglePause)
+  panel.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)))
+  samplerChip.addEventListener('click', togglePause)
   pausedAction.addEventListener('click', () => { scrubSample = null; paint() })
   orbitButton.addEventListener('click', () => {
     const active = orbitButton.getAttribute('aria-pressed') !== 'true'
@@ -820,27 +792,22 @@ export function mountMonitoring(root) {
     searchInput.value = ''; query = ''; focus = null; selected = null; paint(); searchInput.focus()
   })
   searchInput.addEventListener('input', e => { query = e.target.value; focus = null; selected = null; paint() })
-  map.on('click', e => { if (e.target === map.node()) { selected = null; focus = null; paint() } })
+  map.on('click', e => { if (e.target === map.node()) { selected = null; focus = null; detailKey = ''; paint() } })
 
   const onKeyDown = e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const inInput = document.activeElement === searchInput || document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA'
     if (e.key === 'Escape') {
-      if (inInput) {
-        if (searchInput.value) { searchInput.value = ''; query = ''; focus = null; selected = null; paint() }
-        searchInput.blur()
-      } else if (scrubSample) {
-        scrubSample = null; paint()
-      } else if (selected || focus) {
-        selected = null; focus = null; paint()
-      }
+      if (inInput) { if (searchInput.value) { searchInput.value = ''; query = ''; focus = null; selected = null; paint() }; searchInput.blur() }
+      else if (scrubSample) { scrubSample = null; paint() }
+      else if (selected || focus) { selected = null; focus = null; paint() }
       return
     }
     if (inInput) return
     if (e.key === ' ') { e.preventDefault(); togglePause() }
     else if (e.key === '/') { e.preventDefault(); searchInput.focus(); searchInput.select() }
-    else if (e.key === '2') setView('2d')
-    else if (e.key === '3') setView('3d')
+    else if (e.key === '2') setMode('prism')
+    else if (e.key === '3') setMode('3d')
   }
   window.addEventListener('keydown', onKeyDown)
 
@@ -855,7 +822,7 @@ export function mountMonitoring(root) {
       lastFreshness = isFresh
       panel.querySelector('.monitor-freshness').textContent = scrubSample
         ? 'History snapshot'
-        : isFresh ? '1 second samples' : sample?.active === false ? 'Paused' : sample ? 'No fresh sample' : 'Waiting for samples'
+        : isFresh ? '1s samples' : sample?.active === false ? 'Paused' : sample ? 'No fresh sample' : 'Waiting…'
       if (active) paint()
     }
     if (mode === '3d') {
@@ -863,19 +830,6 @@ export function mountMonitoring(root) {
       return
     }
     const pathByID = new Map(paths.selectAll('path').nodes().map(path => [d3.select(path).datum().id, path]))
-    {
-      glassLayer.selectAll('g.glass-link').each(function(l) {
-        const g = d3.select(this)
-        const path = pathByID.get(l.id)
-        const d = path?.getAttribute('d')
-        if (!d) { g.attr('visibility', 'hidden'); return }
-        const linkWidth = parseFloat(path.getAttribute('stroke-width')) || 2.6
-        const coreWidth = Math.max(1.3, linkWidth - 1.2)
-        g.attr('visibility', 'visible')
-        g.select('.glass-core').attr('d', d).attr('stroke-width', coreWidth.toFixed(2))
-        g.select('.glass-sheen').attr('d', d)
-      })
-    }
     particles.selectAll('g.pulse-link').each(function(l) {
       if (!isFresh || scrubSample || reducedMotion.matches || visibleRate(total(l)) <= 0) {
         d3.select(this).selectAll('path').attr('visibility', 'hidden')
@@ -884,9 +838,9 @@ export function mountMonitoring(root) {
       const path = pathByID.get(l.id)
       const length = path?.getTotalLength() ?? 0
       if (!length) { d3.select(this).selectAll('path').attr('visibility', 'hidden'); return }
-      const linkWidth = parseFloat(path.getAttribute('stroke-width')) || 3.6
-      const pulseWidth = Math.max(1.1, Math.min(2.2, linkWidth * 0.32))
-      const pulseLen = Math.min(PULSE_LENGTH, length * 0.42)
+      const linkW = parseFloat(path.getAttribute('stroke-width')) || 3.2
+      const pulseWidth = Math.max(1.1, Math.min(2.6, linkW * 0.34))
+      const pulseLen = Math.min(PULSE_LENGTH, length * 0.36)
       d3.select(this).selectAll('path').each(function(forward) {
         const speed = visibleRate(forward ? l.sent : l.received)
         const el = d3.select(this)
@@ -931,14 +885,16 @@ export function mountMonitoring(root) {
     })
   }
   animation = requestAnimationFrame(tick)
+
   const observer = new ResizeObserver(entries => {
     const rect = entries[0].contentRect
-    width = Math.max(400, rect.width); height = Math.max(400, rect.height)
+    width = Math.max(400, rect.width); height = Math.max(320, rect.height)
     map.attr('viewBox', `0 0 ${width} ${height}`)
     globe.resize(width, height)
     paint()
   })
   observer.observe(panel.querySelector('.monitor-canvas'))
+
   return {
     setAlerts(value) {
       alerts = Array.isArray(value?.alerts) ? value.alerts : []
