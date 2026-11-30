@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/weirui828/skyeye/compare/v1.4.1...v1.4.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* refine monitoring header, lake palette, and prism view ([#37](https://github.com/weirui828/skyeye/issues/37)) ([2d5a55e](https://github.com/weirui828/skyeye/commit/2d5a55ef855d14ec69a576122208b6cb7e51fbbe))
+
 ## [1.4.1](https://github.com/weirui828/skyeye/compare/v1.4.0...v1.4.1) (2026-11-28)
 
 
