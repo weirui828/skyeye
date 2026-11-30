@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.3](https://github.com/weirui828/skyeye/compare/v1.4.2...v1.4.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* add isometric Data City as third monitoring view ([#39](https://github.com/weirui828/skyeye/issues/39)) ([992b7c1](https://github.com/weirui828/skyeye/commit/992b7c17b25f2106b4f1f4e8bd7800ae4b149479))
+
 ## [1.4.2](https://github.com/weirui828/skyeye/compare/v1.4.1...v1.4.2) (2026-11-30)
 
 
