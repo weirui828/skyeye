@@ -1,12 +1,13 @@
 import { d3, bytes } from './util.js'
 import { mountGlobe } from './globe.js'
+import { mountCity } from './city.js'
 import { connectionWidth, flowPhase, linkHighlighted, shortName } from './flow-style.js'
 
 const rate = n => `${bytes(Math.max(0, n))}/s`
 const PULSE_LENGTH = 48
 const PULSE_SAMPLES = 9
 const total = link => link.sent + link.received
-const MODES = ['prism', '3d']
+const MODES = ['prism', '3d', 'city']
 
 export function projectActivity(sample, { query = '', focus = null, previous = [] } = {}) {
   const lookup = new Map((sample.nodes ?? []).map(n => [n.id, n]))
@@ -227,6 +228,7 @@ export function mountMonitoring(root) {
         <div class="monitor-modes" role="group" aria-label="View">
           <button data-mode="prism" data-view="2d" aria-pressed="${mode === 'prism'}" title="2D view (2)">2D</button>
           <button data-mode="3d" data-view="3d" aria-pressed="${mode === '3d'}" title="3D sphere (3)">3D</button>
+          <button data-mode="city" data-view="city" aria-pressed="${mode === 'city'}" title="Data City view (4)">City</button>
         </div>
         <input class="monitor-search" type="search" placeholder="Filter app, host or port" aria-label="Find a program, host or port">
         <button class="sampler-chip" title="Pause or resume (Space)"><i class="sampler-dot" aria-hidden="true"></i><span class="sampler-status">Connecting…</span></button>
@@ -238,6 +240,8 @@ export function mountMonitoring(root) {
           <svg class="monitor-map" role="img" aria-label="Live network connections"></svg>
           <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
           <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
+          <canvas class="monitor-city" role="img" aria-label="Isometric Data City network view" tabindex="0" hidden></canvas>
+          <div class="city-controls" hidden><button data-city-reset>Reset</button></div>
           <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
           <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
           <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Inside this Mac</span><span class="monitor-freshness">Waiting for samples</span></div>
@@ -281,6 +285,7 @@ export function mountMonitoring(root) {
   const content = panel.querySelector('.detail-content')
   const detailAside = panel.querySelector('.monitor-detail')
   const globeCanvas = panel.querySelector('.monitor-globe')
+  const cityCanvas = panel.querySelector('.monitor-city')
   const orbitButton = panel.querySelector('[data-orbit]')
   const searchInput = panel.querySelector('.monitor-search')
   const samplerDot = panel.querySelector('.sampler-dot')
@@ -313,6 +318,16 @@ export function mountMonitoring(root) {
       const tip = tooltipFor(id)
       if (tip) globeCanvas.setAttribute('data-tip', tip)
       else globeCanvas.removeAttribute('data-tip')
+    },
+  })
+
+  const city = mountCity(cityCanvas, {
+    onSelect(id) { selected = selected === id ? null : id; if (id === null) focus = null; paint() },
+    onHover(id) { if (hovered !== id) { hovered = id; highlight() } },
+    onTip(id) {
+      const tip = tooltipFor(id)
+      if (tip) cityCanvas.setAttribute('data-tip', tip)
+      else cityCanvas.removeAttribute('data-tip')
     },
   })
 
@@ -525,6 +540,7 @@ export function mountMonitoring(root) {
   function highlight() {
     const id = chosen()
     globe.highlight(id, selected)
+    city.highlight(id, selected)
     const link = projected?.links.find(l => l.id === id)
     const related = new Set(link ? [link.from, link.to] : id ? [id] : [])
     for (const l of projected?.links ?? []) if (l.from === id || l.to === id) { related.add(l.from); related.add(l.to) }
@@ -561,10 +577,13 @@ export function mountMonitoring(root) {
     projected = projectActivity(active, { query, focus, previous: mainNodes })
     if (!query && !focus) mainNodes = projected.nodes
     if (selected && !projected.nodes.some(n => n.id === selected) && !projected.links.some(l => l.id === selected)) selected = null
-    map.attr('hidden', mode === '3d' ? '' : null)
+    map.attr('hidden', mode !== 'prism' ? '' : null)
     globeCanvas.hidden = mode !== '3d'
     panel.querySelector('.globe-controls').hidden = mode !== '3d'
+    cityCanvas.hidden = mode !== 'city'
+    panel.querySelector('.city-controls').hidden = mode !== 'city'
     if (mode === '3d') globe.update(projected)
+    else if (mode === 'city') city.update(projected, alerts)
     else paintFlat()
     paintReadouts()
   }
@@ -788,6 +807,7 @@ export function mountMonitoring(root) {
     orbitButton.setAttribute('aria-pressed', String(active)); globe.setOrbit(active)
   })
   panel.querySelector('[data-reset]').addEventListener('click', () => globe.reset())
+  panel.querySelector('[data-city-reset]').addEventListener('click', () => city.reset())
   panel.querySelector('.empty-action').addEventListener('click', () => {
     searchInput.value = ''; query = ''; focus = null; selected = null; paint(); searchInput.focus()
   })
@@ -808,6 +828,7 @@ export function mountMonitoring(root) {
     else if (e.key === '/') { e.preventDefault(); searchInput.focus(); searchInput.select() }
     else if (e.key === '2') setMode('prism')
     else if (e.key === '3') setMode('3d')
+    else if (e.key === '4') setMode('city')
   }
   window.addEventListener('keydown', onKeyDown)
 
@@ -827,6 +848,10 @@ export function mountMonitoring(root) {
     }
     if (mode === '3d') {
       globe.draw(time, { fresh: isFresh && !scrubSample, warmingUp: active?.warmingUp, reducedMotion: reducedMotion.matches })
+      return
+    }
+    if (mode === 'city') {
+      city.draw(time, { fresh: isFresh && !scrubSample, warmingUp: active?.warmingUp, reducedMotion: reducedMotion.matches })
       return
     }
     const pathByID = new Map(paths.selectAll('path').nodes().map(path => [d3.select(path).datum().id, path]))
@@ -891,6 +916,7 @@ export function mountMonitoring(root) {
     width = Math.max(400, rect.width); height = Math.max(320, rect.height)
     map.attr('viewBox', `0 0 ${width} ${height}`)
     globe.resize(width, height)
+    city.resize(width, height)
     paint()
   })
   observer.observe(panel.querySelector('.monitor-canvas'))
@@ -899,6 +925,7 @@ export function mountMonitoring(root) {
     setAlerts(value) {
       alerts = Array.isArray(value?.alerts) ? value.alerts : []
       detailKey = ''
+      if (mode === 'city' && projected) city.update(projected, alerts)
       if (currentSample()) details()
     },
     update(value) {
@@ -924,6 +951,7 @@ export function mountMonitoring(root) {
       destroyed = true
       window.removeEventListener('keydown', onKeyDown)
       globe.destroy()
+      city.destroy()
       cancelAnimationFrame(animation)
       observer.disconnect()
       paths.selectAll('*').interrupt()

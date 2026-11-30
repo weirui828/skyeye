@@ -247,3 +247,33 @@ test('2D additions and removals use free space without moving surviving nodes', 
   assert(resized.nodes.some(n => n.x !== expanded.nodes.find(p => p.key === n.key).x))
   for (const n of resized.nodes) assert.equal(n.slot, expanded.nodes.find(p => p.key === n.key).slot)
 })
+
+test('city layout separates local and external buildings across the river with color-coded routes', async () => {
+  const { layoutCity, riverWestX, riverEastX } = await import('../../Resources/charts/city.js')
+  const graph = projectActivity(sample)
+  const first = layoutCity(graph)
+  const localBuildings = first.buildings.filter(b => b.district === 'mac')
+  const cloudBuildings = first.buildings.filter(b => b.district === 'cloud')
+  assert.equal(localBuildings.length, 2)
+  assert.equal(cloudBuildings.length, 1)
+  for (const b of localBuildings) assert(b.gx < riverWestX(b.gy))
+  for (const b of cloudBuildings) assert(b.gx > riverEastX(b.gy))
+
+  const localRoute = first.routes.find(r => r.local)
+  const extRoute = first.routes.find(r => !r.local)
+  assert.equal(localRoute.color, 'blue')
+  assert.equal(extRoute.color, 'yellow')
+  assert(extRoute.pts.some(p => p.x > riverWestX(p.y) && p.x < riverEastX(p.y)) || extRoute.pts.length >= 6)
+
+  // Stable building slots across traffic changes
+  const boosted = projectActivity({
+    nodes: sample.nodes,
+    links: [edge('app', 'db', true, 5000), edge('app', 'web', false, 10), edge('db', 'web', false, 9000)],
+  })
+  const second = layoutCity(boosted, first.buildings)
+  for (const b of second.buildings) {
+    const prev = first.buildings.find(p => p.id === b.id)
+    assert.equal(b.slotIndex, prev.slotIndex)
+    assert.deepEqual([b.gx, b.gy], [prev.gx, prev.gy])
+  }
+})
