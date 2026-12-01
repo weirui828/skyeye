@@ -241,7 +241,7 @@ export function mountMonitoring(root) {
           <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
           <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
           <canvas class="monitor-city" role="img" aria-label="Isometric Data City network view" tabindex="0" hidden></canvas>
-          <div class="city-controls" hidden><button data-city-reset>Reset</button></div>
+          <div class="city-controls" hidden><button data-city-orbit aria-pressed="true">Rotate</button><button data-city-reset>Reset</button></div>
           <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
           <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
           <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Inside this Mac</span><span class="monitor-freshness">Waiting for samples</span></div>
@@ -583,7 +583,7 @@ export function mountMonitoring(root) {
     cityCanvas.hidden = mode !== 'city'
     panel.querySelector('.city-controls').hidden = mode !== 'city'
     if (mode === '3d') globe.update(projected)
-    else if (mode === 'city') city.update(projected, alerts)
+    else if (mode === 'city') city.update(projected, alerts, { force: Boolean(query || focus || scrubSample) })
     else paintFlat()
     paintReadouts()
   }
@@ -807,6 +807,11 @@ export function mountMonitoring(root) {
     orbitButton.setAttribute('aria-pressed', String(active)); globe.setOrbit(active)
   })
   panel.querySelector('[data-reset]').addEventListener('click', () => globe.reset())
+  const cityOrbitButton = panel.querySelector('[data-city-orbit]')
+  cityOrbitButton.addEventListener('click', () => {
+    const active = cityOrbitButton.getAttribute('aria-pressed') !== 'true'
+    cityOrbitButton.setAttribute('aria-pressed', String(active)); city.setOrbit(active)
+  })
   panel.querySelector('[data-city-reset]').addEventListener('click', () => city.reset())
   panel.querySelector('.empty-action').addEventListener('click', () => {
     searchInput.value = ''; query = ''; focus = null; selected = null; paint(); searchInput.focus()

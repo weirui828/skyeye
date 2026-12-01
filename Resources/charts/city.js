@@ -1,87 +1,150 @@
 import { drawServiceIconCanvas, serviceMonogram } from './icons.js'
 import { shortName } from './flow-style.js'
 
+export const DISK_RADIUS = 3.55
+export const CITY_REFRESH_MS = 5000
+const SLOT_TTL_MS = 45_000
+
+const STYLES = ['artdeco', 'glass_slant', 'dome', 'flatiron', 'brick_loft', 'terrace']
+
+const LOCAL_PALETTES = [
+  ['#fbfcfe', '#dce5f0', '#9eb2c7'],
+  ['#f8f4ec', '#e4dac8', '#baa992'],
+  ['#e8f2ff', '#a5ccfb', '#316ec9'],
+  ['#f7f1e7', '#e2d4be', '#b6a182'],
+  ['#f6e4d8', '#dba98e', '#a96e50'],
+  ['#ecf2f8', '#c2d3e6', '#7c97b5'],
+]
+
+const REMOTE_PALETTES = [
+  ['#e0fbf2', '#7fe2c3', '#009c77'],
+  ['#e6faf1', '#7edbb4', '#06885d'],
+  ['#dcf8f5', '#76dfd4', '#0d9185'],
+  ['#e3f5ff', '#8bd4fa', '#0c82c4'],
+  ['#e8fceb', '#98e6aa', '#1e9952'],
+  ['#eef2f6', '#becbd9', '#5f7288'],
+]
+
+// Building lots inside the circular Flat-Earth disk (centered at 0,0; radius 3.55)
 const WEST_SLOTS = [
-  { gx: 1, gy: 1, style: 'artdeco', color: ['#fbfcfe', '#dce5f0', '#9eb2c7'] },
-  { gx: 2, gy: 2, style: 'dome', color: ['#f8f4ec', '#e4dac8', '#baa992'] },
-  { gx: 1, gy: 3, style: 'flatiron', color: ['#f7f1e7', '#e2d4be', '#b6a182'] },
-  { gx: 0, gy: 2, style: 'glass_slant', color: ['#e8f2ff', '#a5ccfb', '#316ec9'] },
-  { gx: 2, gy: 4, style: 'brick_loft', color: ['#f6e4d8', '#dba98e', '#a96e50'] },
-  { gx: 0, gy: 4, style: 'terrace', color: ['#ecf2f8', '#c2d3e6', '#7c97b5'] },
-  { gx: 0, gy: 1, style: 'brick_loft', color: ['#f5ece2', '#dcc5af', '#b08e70'] },
-  { gx: 2, gy: 1, style: 'terrace', color: ['#e8eef5', '#bfd0e2', '#7c95b0'] },
+  { wx: -1.65, wy: -1.35 },
+  { wx: -1.45, wy: 0.0 },
+  { wx: -1.65, wy: 1.35 },
+  { wx: -2.55, wy: -0.65 },
+  { wx: -2.55, wy: 0.65 },
+  { wx: -1.25, wy: -2.25 },
+  { wx: -1.25, wy: 2.25 },
+  { wx: -2.35, wy: -1.65 },
 ]
 
 const EAST_SLOTS = [
-  { gx: 5.2, gy: 1.0, style: 'glass_slant', color: ['#e0fbf2', '#7fe2c3', '#009c77'] },
-  { gx: 6.3, gy: 1.2, style: 'artdeco', color: ['#e6faf1', '#7edbb4', '#06885d'] },
-  { gx: 5.3, gy: 2.2, style: 'terrace', color: ['#dcf8f5', '#76dfd4', '#0d9185'] },
-  { gx: 6.3, gy: 2.4, style: 'dome', color: ['#e3f5ff', '#8bd4fa', '#0c82c4'] },
-  { gx: 5.2, gy: 3.6, style: 'flatiron', color: ['#e8fceb', '#98e6aa', '#1e9952'] },
-  { gx: 6.3, gy: 3.8, style: 'brick_loft', color: ['#eef2f6', '#becbd9', '#5f7288'] },
-  { gx: 5.3, gy: 4.5, style: 'terrace', color: ['#dffaf0', '#82e2c0', '#009c77'] },
-  { gx: 6.3, gy: 4.5, style: 'glass_slant', color: ['#e3f0ff', '#88bbfa', '#1f5cc6'] },
+  { wx: 1.65, wy: -1.35 },
+  { wx: 1.45, wy: 0.0 },
+  { wx: 1.65, wy: 1.35 },
+  { wx: 2.55, wy: -0.65 },
+  { wx: 2.55, wy: 0.65 },
+  { wx: 1.25, wy: -2.25 },
+  { wx: 1.25, wy: 2.25 },
+  { wx: 2.35, wy: 1.65 },
 ]
 
 const AMBIENT_BLOCKS = [
-  { gx: 0.08, gy: 3.08, s: 0.46, h: 18, garden: true, c: ['#faf6ef', '#e8dfd2', '#cfc3b2'] },
-  { gx: 1.08, gy: 2.08, s: 0.44, h: 18, garden: true, c: ['#f7f9fb', '#e2e8f0', '#c6d2df'] },
-  { gx: 1.08, gy: 4.08, s: 0.46, h: 20, garden: false, c: ['#faf6ef', '#e8dfd2', '#cfc3b2'] },
-  { gx: 2.08, gy: 0.12, s: 0.44, h: 16, garden: true, c: ['#f7f9fb', '#e2e8f0', '#c6d2df'] },
-  { gx: 2.08, gy: 3.08, s: 0.44, h: 18, garden: true, c: ['#faf6ef', '#e8dfd2', '#cfc3b2'] },
+  { wx: -2.55, wy: 1.55, hs: 0.21, h: 16, garden: true, c: ['#faf6ef', '#e8dfd2', '#cfc3b2'] },
+  { wx: -2.05, wy: -2.15, hs: 0.2, h: 18, garden: false, c: ['#f7f9fb', '#e2e8f0', '#c6d2df'] },
+  { wx: 2.25, wy: -1.85, hs: 0.2, h: 17, garden: true, c: ['#faf6ef', '#e8dfd2', '#cfc3b2'] },
+  { wx: 2.05, wy: 2.2, hs: 0.2, h: 16, garden: true, c: ['#f7f9fb', '#e2e8f0', '#c6d2df'] },
 ]
 
-export function riverCenterX(gy) {
-  return 3.92 + Math.sin(gy * 0.85 - 0.45) * 0.36 + Math.cos(gy * 0.42) * 0.08
+export function riverCenterX(wy) {
+  return Math.sin(wy * 0.78) * 0.34
 }
-export function riverWestX(gy) { return riverCenterX(gy) - 0.66 }
-export function riverEastX(gy) { return riverCenterX(gy) + 0.66 }
+export function riverWestX(wy) { return riverCenterX(wy) - 0.56 }
+export function riverEastX(wy) { return riverCenterX(wy) + 0.56 }
+
+function stableHash(str) {
+  let h = 2166136261
+  const s = String(str ?? '')
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+export function buildingAppearance(id, district) {
+  const h = stableHash(id)
+  const palettes = district === 'cloud' ? REMOTE_PALETTES : LOCAL_PALETTES
+  return {
+    style: STYLES[h % STYLES.length],
+    color: palettes[(h >>> 4) % palettes.length],
+  }
+}
 
 const linkRate = l => (l.sent ?? 0) + (l.received ?? 0)
 
-function assignSlots(nodes, slots, previousById) {
+function assignStableSlots(nodes, slots, memory, now) {
+  const activeIds = new Set(nodes.map(n => n.id))
+  for (const [id, entry] of memory.entries()) {
+    if (!activeIds.has(id) && now - entry.lastSeen > SLOT_TTL_MS) memory.delete(id)
+  }
+
   const used = new Set()
   const chosen = new Map()
   const list = nodes.slice(0, slots.length)
+
+  // 1. Preserve remembered slots for active nodes
   for (const n of list) {
-    const prev = previousById.get(n.id)
-    if (prev !== undefined && prev < slots.length && !used.has(prev)) {
-      chosen.set(n.id, prev)
-      used.add(prev)
+    const remembered = memory.get(n.id)
+    if (remembered !== undefined && remembered.slotIndex < slots.length && !used.has(remembered.slotIndex)) {
+      chosen.set(n.id, remembered.slotIndex)
+      used.add(remembered.slotIndex)
+      remembered.lastSeen = now
     }
   }
-  let cursor = 0
+  // 2. Reserve slots held by recently-seen quiet nodes so they don't get displaced immediately
+  const reserved = new Set(used)
+  for (const [id, entry] of memory.entries()) {
+    if (!activeIds.has(id) && now - entry.lastSeen <= SLOT_TTL_MS) reserved.add(entry.slotIndex)
+  }
+  // 3. Assign new nodes to free unreserved slots first, then fall back to oldest reserved slot
   for (const n of list) {
     if (chosen.has(n.id)) continue
-    while (used.has(cursor) && cursor < slots.length) cursor++
-    if (cursor < slots.length) {
-      chosen.set(n.id, cursor)
-      used.add(cursor)
+    let pick = -1
+    for (let i = 0; i < slots.length; i++) {
+      if (!reserved.has(i)) { pick = i; break }
+    }
+    if (pick === -1) {
+      for (let i = 0; i < slots.length; i++) {
+        if (!used.has(i)) { pick = i; break }
+      }
+    }
+    if (pick >= 0) {
+      chosen.set(n.id, pick)
+      used.add(pick)
+      reserved.add(pick)
+      memory.set(n.id, { slotIndex: pick, lastSeen: now })
     }
   }
   return list.map(n => ({ node: n, slotIndex: chosen.get(n.id) ?? 0 }))
 }
 
 export function buildStreetPath(bA, bB) {
-  const ax = bA.gx + 0.38, ay = bA.gy + 0.38
-  const bx = bB.gx + 0.38, by = bB.gy + 0.38
-  const startY = Math.round(bA.gy) + 0.88
-  const endY = Math.round(bB.gy) + 0.88
-  const pts = [{ x: ax, y: ay }, { x: ax, y: startY }]
+  const ax = bA.wx, ay = bA.wy
+  const bx = bB.wx, by = bB.wy
+  const startLaneY = ay < 0 ? -0.68 : 0.68
+  const endLaneY = by < 0 ? -0.68 : 0.68
+  const pts = [{ x: ax, y: ay }, { x: ax, y: startLaneY }]
   const crosses = bA.district !== bB.district
   if (crosses) {
-    const bridgeY = (ay + by) * 0.5 < 2.8 ? 1.88 : 3.88
-    const appX = bA.district === 'mac' ? 2.88 : 5.02
-    const extX = bB.district === 'mac' ? 2.88 : 5.02
-    pts.push({ x: appX, y: startY }, { x: appX, y: bridgeY }, { x: extX, y: bridgeY }, { x: extX, y: endY })
+    const bridgeY = (ay + by) * 0.5 < 0 ? -1.05 : 1.05
+    const appX = bA.district === 'mac' ? -0.92 : 0.92
+    const extX = bB.district === 'mac' ? -0.92 : 0.92
+    pts.push({ x: appX, y: startLaneY }, { x: appX, y: bridgeY }, { x: extX, y: bridgeY }, { x: extX, y: endLaneY })
   } else {
-    pts.push({ x: bx, y: startY }, { x: bx, y: endY })
+    pts.push({ x: bx, y: startLaneY }, { x: bx, y: endLaneY })
   }
   pts.push({ x: bx, y: by })
   return pts
 }
 
-export function layoutCity(graph, previous = []) {
+export function layoutCity(graph, previous = [], { slotMemory = null, now = Date.now() } = {}) {
   const nodes = graph?.nodes ?? []
   const links = graph?.links ?? []
   const loads = new Map()
@@ -95,46 +158,57 @@ export function layoutCity(graph, previous = []) {
   const remoteNodes = nodes.filter(n => n.kind === 'remote').sort(byLoad)
   const maxLoad = Math.max(1, ...nodes.map(n => loads.get(n.id) ?? 0))
 
-  const prevWest = new Map(previous.filter(b => b.district === 'mac').map(b => [b.id, b.slotIndex]))
-  const prevEast = new Map(previous.filter(b => b.district === 'cloud').map(b => [b.id, b.slotIndex]))
+  const westMem = slotMemory?.west ?? new Map(previous.filter(b => b.district === 'mac').map(b => [b.id, { slotIndex: b.slotIndex, lastSeen: now }]))
+  const eastMem = slotMemory?.east ?? new Map(previous.filter(b => b.district === 'cloud').map(b => [b.id, { slotIndex: b.slotIndex, lastSeen: now }]))
+  const prevHeight = new Map(previous.map(b => [b.id, b.displayH ?? b.h]))
 
   const buildings = []
-  for (const { node, slotIndex } of assignSlots(localNodes, WEST_SLOTS, prevWest)) {
+  for (const { node, slotIndex } of assignStableSlots(localNodes, WEST_SLOTS, westMem, now)) {
     const slot = WEST_SLOTS[slotIndex]
     const load = loads.get(node.id) ?? 0
     const share = Math.sqrt(load / maxLoad)
+    const h = Math.round(52 + share * 72)
+    const { style, color } = buildingAppearance(node.id, 'mac')
     buildings.push({
       id: node.id,
       name: shortName(node, 16),
       fullName: node.name,
       district: 'mac',
       slotIndex,
-      gx: slot.gx,
-      gy: slot.gy,
-      h: Math.round(52 + share * 74),
+      wx: slot.wx,
+      wy: slot.wy,
+      gx: slot.wx,
+      gy: slot.wy,
+      h,
+      displayH: prevHeight.get(node.id) ?? h,
       busy: share,
       load,
-      style: slot.style,
-      color: slot.color,
+      style,
+      color,
     })
   }
-  for (const { node, slotIndex } of assignSlots(remoteNodes, EAST_SLOTS, prevEast)) {
+  for (const { node, slotIndex } of assignStableSlots(remoteNodes, EAST_SLOTS, eastMem, now)) {
     const slot = EAST_SLOTS[slotIndex]
     const load = loads.get(node.id) ?? 0
     const share = Math.sqrt(load / maxLoad)
+    const h = Math.round(52 + share * 72)
+    const { style, color } = buildingAppearance(node.id, 'cloud')
     buildings.push({
       id: node.id,
       name: shortName(node, 16),
       fullName: node.name,
       district: 'cloud',
       slotIndex,
-      gx: slot.gx,
-      gy: slot.gy,
-      h: Math.round(52 + share * 74),
+      wx: slot.wx,
+      wy: slot.wy,
+      gx: slot.wx,
+      gy: slot.wy,
+      h,
+      displayH: prevHeight.get(node.id) ?? h,
       busy: share,
       load,
-      style: slot.style,
-      color: slot.color,
+      style,
+      color,
     })
   }
 
@@ -146,17 +220,18 @@ export function layoutCity(graph, previous = []) {
     if (!bA || !bB || bA.id === bB.id) continue
     const rate = linkRate(l)
     const share = rate / maxLink
+    const isLocal = Boolean(l.local || (bA.district === 'mac' && bB.district === 'mac'))
     routes.push({
       id: l.id,
       from: l.from,
       to: l.to,
       fromName: bA.name,
       toName: bB.name,
-      local: Boolean(l.local || (bA.district === 'mac' && bB.district === 'mac')),
+      local: isLocal,
       rate,
-      color: (l.local || (bA.district === 'mac' && bB.district === 'mac')) ? 'blue' : 'yellow',
+      color: isLocal ? 'blue' : 'yellow',
       size: share > 0.45 && rate > 0 ? 'truck' : 'cab',
-      count: rate > 0 ? Math.max(1, Math.min(4, Math.ceil(share * 3.5))) : 1,
+      count: rate > 0 ? Math.max(1, Math.min(3, Math.ceil(share * 3))) : 1,
       active: rate > 0,
       pts: buildStreetPath(bA, bB),
     })
@@ -190,32 +265,36 @@ function samplePath(pts, u) {
 
 export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
   const ctx = canvas.getContext('2d')
-  let width = 800, height = 600, tile = 54, baseOx = 400, baseOy = 160
-  let panX = 0, panY = 0, zoom = 1
+  let width = 800, height = 600, scale = 86, cx = 400, cy = 320
+  let rot = -0.35, zoom = 1, autoRotate = true
   let buildings = [], routes = [], vehicles = [], hitBoxes = []
   let alertNames = new Set()
   let activeId = null, selectedId = null, hoveredId = null
-  let dragging = false, dragMoved = false, dragStartX = 0, dragStartY = 0
-  let lastFrame = 0
+  let dragging = false, dragMoved = false, dragStartX = 0, dragStartRot = 0
+  let lastFrame = 0, lastDataAt = 0, pendingGraph = null
+  const slotMemory = { west: new Map(), east: new Map() }
   const ferries = [
-    { gy: 0.6, speed: 0.00018, dir: 1, col: '#f59e0b' },
-    { gy: 4.3, speed: 0.00015, dir: -1, col: '#ffffff' },
+    { wy: -2.2, speed: 0.00016, dir: 1, col: '#f59e0b' },
+    { wy: 2.1, speed: 0.00014, dir: -1, col: '#ffffff' },
   ]
 
-  function iso(gx, gy, gz = 0) {
-    const t = tile * zoom
+  function proj(wx, wy, wz = 0) {
+    const c = Math.cos(rot), s = Math.sin(rot)
+    const rx = wx * c - wy * s
+    const ry = wx * s + wy * c
+    const sc = scale * zoom
     return {
-      x: baseOx + panX + (gx - gy) * t,
-      y: baseOy + panY + (gx + gy) * t * 0.52 - gz * zoom,
+      x: cx + rx * sc,
+      y: cy + ry * sc * 0.54 - wz * zoom,
+      depth: ry,
     }
   }
 
-  function poly(coords, fill, stroke, lw = 1) {
+  function poly(coords, fill, stroke, lw = 1, wz = 0) {
     ctx.beginPath()
     for (let i = 0; i < coords.length; i++) {
-      const p = iso(coords[i][0], coords[i][1], 0)
-      if (i === 0) ctx.moveTo(p.x, p.y)
-      else ctx.lineTo(p.x, p.y)
+      const p = proj(coords[i][0], coords[i][1], wz)
+      if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
     }
     ctx.closePath()
     ctx.fillStyle = fill
@@ -234,184 +313,176 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
           key,
           route: r,
           u: prev ? prev.u : (i / r.count + rIdx * 0.13) % 1,
-          speed: (r.size === 'truck' ? 0.000042 : 0.000056) + (rIdx % 3) * 0.000006,
-          laneOffset: (rIdx % 2 ? 0.042 : -0.042),
+          speed: (r.size === 'truck' ? 0.000038 : 0.000050) + (rIdx % 3) * 0.000005,
+          laneOffset: (rIdx % 2 ? 0.04 : -0.04),
         })
       }
     })
     vehicles = next
   }
 
-  function drawTree(gx, gy, size = 4.4, col = '#2fa36b', hi = '#63d498') {
-    const s = size * zoom
-    const sh = iso(gx + 0.05, gy + 0.06, 0)
-    ctx.beginPath(); ctx.ellipse(sh.x, sh.y, s * 0.95, s * 0.55, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(20,28,36,0.08)'; ctx.fill()
-    const tr0 = iso(gx, gy, 0), tr1 = iso(gx, gy, size * 0.7)
-    ctx.strokeStyle = '#8b6a4f'; ctx.lineWidth = Math.max(1.1, 1.4 * zoom)
-    ctx.beginPath(); ctx.moveTo(tr0.x, tr0.y); ctx.lineTo(tr1.x, tr1.y); ctx.stroke()
-    const p = iso(gx, gy, size * 1.2)
-    ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill()
-    ctx.beginPath(); ctx.arc(p.x - s * 0.28, p.y - s * 0.28, s * 0.42, 0, Math.PI * 2); ctx.fillStyle = hi; ctx.fill()
+  function applyGraph(graph, now) {
+    const layout = layoutCity(graph, buildings, { slotMemory, now })
+    buildings = layout.buildings
+    routes = layout.routes
+    syncVehicles()
+    lastDataAt = now
+    pendingGraph = null
   }
 
-  function drawGround(time, dt, animate) {
+  function drawTree(wx, wy, size = 4.2, col = '#2fa36b', hi = '#63d498') {
+    const s = size * zoom
+    const sh = proj(wx, wy, 0)
+    ctx.beginPath(); ctx.ellipse(sh.x + 2 * zoom, sh.y + 1 * zoom, s * 0.9, s * 0.5, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(20,28,36,0.08)'; ctx.fill()
+    const tr1 = proj(wx, wy, size * 0.7)
+    ctx.strokeStyle = '#8b6a4f'; ctx.lineWidth = Math.max(1.1, 1.3 * zoom)
+    ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(tr1.x, tr1.y); ctx.stroke()
+    const p = proj(wx, wy, size * 1.2)
+    ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill()
+    ctx.beginPath(); ctx.arc(p.x - s * 0.28, p.y - s * 0.28, s * 0.4, 0, Math.PI * 2); ctx.fillStyle = hi; ctx.fill()
+  }
+
+  function drawFlatEarthDisk(time, dt, animate) {
     const bg = ctx.createLinearGradient(0, 0, 0, height)
-    bg.addColorStop(0, '#f9fbfe'); bg.addColorStop(1, '#eef3f9')
+    bg.addColorStop(0, '#f8fbff'); bg.addColorStop(1, '#eaf1f8')
     ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height)
 
-    const steps = 32, yMin = -0.35, yMax = 5.45
-    const westEdge = [], eastEdge = []
-    for (let i = 0; i <= steps; i++) {
-      const y = yMin + (i / steps) * (yMax - yMin)
-      westEdge.push([riverWestX(y), y])
-      eastEdge.push([riverEastX(y), y])
-    }
+    const rx = DISK_RADIUS * scale * zoom
+    const ry = rx * 0.54
+    const rimH = 22 * zoom
 
-    // Soft floating archipelago shadow
+    // 1. Floating shadow below the Flat-Earth disk
     ctx.save()
-    ctx.globalAlpha = 0.08
-    poly([[-0.18, yMin + 0.35], [7.42, yMin + 0.35], [7.42, yMax + 0.35], [-0.18, yMax + 0.35]], '#1e3a5f')
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + rimH + 26 * zoom, rx * 0.92, ry * 0.88, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(24, 48, 76, 0.09)'
+    ctx.fill()
     ctx.restore()
 
-    // Curved river
-    poly([...westEdge, ...[...eastEdge].reverse()], '#b8def8')
-    poly([...westEdge.map(([x, y]) => [x + 0.2, y]), ...[...eastEdge.map(([x, y]) => [x - 0.2, y])].reverse()], '#a6d3f5')
+    // 2. Stratified circular limestone/earth cliff rim (visible front half: 0 .. PI)
+    // Upper stone stratum
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI)
+    ctx.ellipse(cx, cy + rimH * 0.48, rx, ry, 0, Math.PI, 0, true)
+    ctx.closePath()
+    const stoneGrad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy)
+    stoneGrad.addColorStop(0, '#cfc5b4'); stoneGrad.addColorStop(0.45, '#e3dacb'); stoneGrad.addColorStop(1, '#b8ae9c')
+    ctx.fillStyle = stoneGrad; ctx.fill()
+
+    // Lower geological earth stratum
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + rimH * 0.48, rx, ry, 0, 0, Math.PI)
+    ctx.ellipse(cx, cy + rimH, rx * 0.97, ry * 0.97, 0, Math.PI, 0, true)
+    ctx.closePath()
+    const earthGrad = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy)
+    earthGrad.addColorStop(0, '#aba08e'); earthGrad.addColorStop(0.5, '#c4b9a6'); earthGrad.addColorStop(1, '#948977')
+    ctx.fillStyle = earthGrad; ctx.fill()
+
+    // 3. Circular top surface clipped cleanly to the Flat-Earth disk
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#f6f1e7'
+    ctx.fill()
+    ctx.clip()
+
+    // S-curved river spanning from -DISK_RADIUS to +DISK_RADIUS
+    const steps = 36, yMin = -DISK_RADIUS - 0.1, yMax = DISK_RADIUS + 0.1
+    const westEdge = [], eastEdge = []
+    for (let i = 0; i <= steps; i++) {
+      const wy = yMin + (i / steps) * (yMax - yMin)
+      westEdge.push([riverWestX(wy), wy])
+      eastEdge.push([riverEastX(wy), wy])
+    }
+    poly([...westEdge, ...[...eastEdge].reverse()], '#b5dcf7')
+    poly([...westEdge.map(([x, y]) => [x + 0.18, y]), ...[...eastEdge.map(([x, y]) => [x - 0.18, y])].reverse()], '#a1d0f4')
+
+    // Riverside green promenades
+    poly([...westEdge.map(([x, y]) => [x - 0.16, y]), ...[...westEdge].reverse()], '#d4efe0')
+    poly([...eastEdge, ...[...eastEdge.map(([x, y]) => [x + 0.16, y])].reverse()], '#d4efe0')
 
     // Animated water currents ONLY on river
     for (let k = -1; k <= 1; k++) {
       ctx.beginPath()
       for (let i = 0; i <= steps; i++) {
-        const y = yMin + (i / steps) * (yMax - yMin)
-        const p = iso(riverCenterX(y) + k * 0.24, y, 0)
+        const wy = yMin + (i / steps) * (yMax - yMin)
+        const p = proj(riverCenterX(wy) + k * 0.2, wy, 0)
         if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
       }
       ctx.strokeStyle = 'rgba(255,255,255,0.48)'
       ctx.lineWidth = 1.2 * zoom
-      ctx.setLineDash([12 * zoom, 18 * zoom])
+      ctx.setLineDash([10 * zoom, 16 * zoom])
       ctx.lineDashOffset = animate ? -(time * 0.015) * (k === 0 ? 1.15 : 0.85) : 0
       ctx.stroke()
     }
-    // Strictly reset dash & offset so road markings NEVER move
+    // Reset dash & offset immediately so road markings stay 100% static!
     ctx.setLineDash([])
     ctx.lineDashOffset = 0
 
-    // Wooden piers
-    for (const py of [0.95, 2.95]) {
+    // Wooden piers along west bank
+    for (const py of [-0.35, 1.7]) {
       const wx = riverWestX(py)
-      poly([[wx - 0.04, py - 0.08], [wx + 0.25, py - 0.08], [wx + 0.25, py + 0.08], [wx - 0.04, py + 0.08]], '#d4ae86', '#ad8862', 0.8)
+      poly([[wx - 0.04, py - 0.08], [wx + 0.24, py - 0.08], [wx + 0.24, py + 0.08], [wx - 0.04, py + 0.08]], '#d4ae86', '#ad8862', 0.8)
     }
 
     // Gliding ferries
     for (const f of ferries) {
       if (animate) {
-        f.gy += f.speed * dt * f.dir
-        if (f.gy > 5.2) f.gy = 0.0
-        if (f.gy < 0.0) f.gy = 5.2
+        f.wy += f.speed * dt * f.dir
+        if (f.wy > 2.9) f.wy = -2.9
+        if (f.wy < -2.9) f.wy = 2.9
       }
-      const fx = riverCenterX(f.gy) + (f.dir > 0 ? -0.15 : 0.15)
-      const p = iso(fx, f.gy, 1.2)
-      const p2 = iso(riverCenterX(f.gy + f.dir * 0.15) + (f.dir > 0 ? -0.15 : 0.15), f.gy + f.dir * 0.15, 1.2)
+      const fx = riverCenterX(f.wy) + (f.dir > 0 ? -0.13 : 0.13)
+      const p = proj(fx, f.wy, 1.2)
+      const p2 = proj(riverCenterX(f.wy + f.dir * 0.15) + (f.dir > 0 ? -0.13 : 0.13), f.wy + f.dir * 0.15, 1.2)
       const ang = Math.atan2(p2.y - p.y, p2.x - p.x)
       ctx.save()
       ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.scale(zoom, zoom)
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.1
-      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-18, -4.5); ctx.moveTo(-6, 0); ctx.lineTo(-18, 4.5); ctx.stroke()
-      ctx.fillStyle = f.col; ctx.beginPath(); ctx.roundRect(-7, -3, 14, 6, 3); ctx.fill()
-      ctx.fillStyle = '#1e293b'; ctx.fillRect(-2, -1.5, 5, 3)
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-16, -4); ctx.moveTo(-6, 0); ctx.lineTo(-16, 4); ctx.stroke()
+      ctx.fillStyle = f.col; ctx.beginPath(); ctx.roundRect(-6.5, -2.8, 13, 5.6, 2.8); ctx.fill()
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(-1.8, -1.4, 4.8, 2.8)
       ctx.restore()
     }
 
-    // Warm cream-limestone floating islands
-    const islandSlab = (coords, depth = 8) => {
-      ctx.beginPath()
-      for (let i = 0; i < coords.length; i++) {
-        const p = iso(coords[i][0], coords[i][1], 0)
-        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
-      }
-      ctx.closePath()
-      ctx.save(); ctx.translate(0, depth * zoom); ctx.fillStyle = '#d3cbbd'; ctx.fill(); ctx.restore()
-      poly(coords, '#f6f1e7', '#dfd6c7', 1.1)
-    }
-    islandSlab([[-0.35, yMin], ...westEdge, [-0.35, yMax]], 8)
-    islandSlab([...eastEdge, [7.35, yMax], [7.35, yMin]], 8)
-
-    // Riverside promenades
-    poly([...westEdge.map(([x, y]) => [x - 0.17, y]), ...[...westEdge].reverse()], '#d6f0e1')
-    poly([...eastEdge, ...[...eastEdge.map(([x, y]) => [x + 0.15, y])].reverse()], '#d6f0e1')
-
-    // City Park at (0, 0)
-    poly([[0.02, 0.02], [0.84, 0.02], [0.84, 0.84], [0.02, 0.84]], '#ccefd9', '#abdcc0')
-    poly([[0.30, 0.28], [0.58, 0.24], [0.62, 0.52], [0.34, 0.56]], '#b3daf7')
-    drawTree(0.15, 0.18, 4.8, '#2c9b64', '#5bd091')
-    drawTree(0.72, 0.18, 4.2, '#3bae75', '#72dda6')
-    drawTree(0.18, 0.72, 4.5, '#e39b28', '#f9c761')
-    drawTree(0.72, 0.72, 4.5, '#258a57', '#50c286')
-    for (const [i, ty] of [0.5, 1.35, 2.55, 3.35, 4.65].entries()) {
-      drawTree(riverWestX(ty) - 0.1, ty, 3.3, i === 2 ? '#e39b28' : '#2e9f68', i === 2 ? '#f9c761' : '#5ed194')
+    // City Park on west-north green patch
+    poly([[-2.45, -2.35], [-1.75, -2.45], [-1.65, -1.85], [-2.45, -1.75]], '#ccefd9', '#abdcc0', 0.9)
+    poly([[-2.22, -2.18], [-1.92, -2.2], [-1.9, -1.96], [-2.2, -1.94]], '#b3daf7')
+    drawTree(-2.32, -2.22, 4.2, '#2c9b64', '#5bd091')
+    drawTree(-1.82, -2.32, 3.8, '#e39b28', '#f9c761')
+    drawTree(-2.32, -1.88, 4.0, '#3bae75', '#72dda6')
+    for (const ty of [-2.4, -0.5, 0.5, 2.1]) {
+      drawTree(riverWestX(ty) - 0.1, ty, 3.1, '#2e9f68', '#5ed194')
+      drawTree(riverEastX(ty) + 0.1, ty, 3.0, '#39ab72', '#6dd9a1')
     }
 
-    // Ground district labels
-    const gLabel = (gx, gy, text, col) => {
-      const p = iso(gx, gy, 0.4)
-      ctx.save(); ctx.font = `800 ${10 * zoom}px -apple-system, BlinkMacSystemFont, sans-serif`
+    // District ground landmarks
+    const gLabel = (wx, wy, text, col) => {
+      const p = proj(wx, wy, 0.2)
+      ctx.save(); ctx.font = `800 ${9.5 * zoom}px -apple-system, BlinkMacSystemFont, sans-serif`
       ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(text, p.x, p.y); ctx.restore()
     }
-    gLabel(1.45, 0.36, 'THIS MAC', 'rgba(20,28,36,0.36)')
-    gLabel(6.15, 0.28, 'EXTERNAL', 'rgba(0,130,98,0.48)')
+    gLabel(-1.95, 2.65, 'THIS MAC', 'rgba(20,28,36,0.34)')
+    gLabel(1.95, -2.55, 'EXTERNAL', 'rgba(0,130,98,0.46)')
 
-    // Static street grid (never moves)
+    // Static street grid inside the circular disk (never moves!)
     const street = (a, b) => {
       ctx.lineDashOffset = 0
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
-      ctx.strokeStyle = '#cfd6de'; ctx.lineWidth = 10 * zoom; ctx.stroke()
-      ctx.strokeStyle = '#dde3ea'; ctx.lineWidth = 8 * zoom; ctx.stroke()
+      ctx.strokeStyle = '#cfd6de'; ctx.lineWidth = 9.5 * zoom; ctx.stroke()
+      ctx.strokeStyle = '#dde3ea'; ctx.lineWidth = 7.5 * zoom; ctx.stroke()
       ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 1.1 * zoom
       ctx.setLineDash([4 * zoom, 5 * zoom]); ctx.stroke()
       ctx.setLineDash([])
     }
-    for (const x of [0.88, 1.88, 2.88, 5.02, 6.02, 7.02]) street(iso(x, -0.15, 0), iso(x, 5.25, 0))
-    for (const y of [0.88, 1.88, 2.88, 3.88, 4.88]) {
-      street(iso(-0.22, y, 0), iso(riverWestX(y) - 0.14, y, 0))
-      street(iso(riverEastX(y) + 0.12, y, 0), iso(7.25, y, 0))
+    for (const x of [-2.1, -0.92, 0.92, 2.1]) street(proj(x, -3.1, 0), proj(x, 3.1, 0))
+    for (const y of [-1.75, -0.68, 0.68, 1.75]) {
+      street(proj(-3.3, y, 0), proj(riverWestX(y) - 0.12, y, 0))
+      street(proj(riverEastX(y) + 0.12, y, 0), proj(3.3, y, 0))
     }
 
-    // North Limestone Suspension Bridge (y = 1.88)
-    {
-      const by = 1.88, wx = riverWestX(by) - 0.2, ex = riverEastX(by) + 0.18
-      const p1 = iso(wx, by, 6), p2 = iso(ex, by, 6)
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y + 8 * zoom); ctx.lineTo(p2.x, p2.y + 8 * zoom)
-      ctx.strokeStyle = 'rgba(20,28,36,0.09)'; ctx.lineWidth = 11 * zoom; ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y)
-      ctx.strokeStyle = alertNames.size ? '#d97706' : '#a89882'; ctx.lineWidth = 12 * zoom; ctx.stroke()
-      ctx.strokeStyle = '#ece6dc'; ctx.lineWidth = 8.5 * zoom; ctx.stroke()
-      const t1x = wx + (ex - wx) * 0.28, t2x = wx + (ex - wx) * 0.72
-      for (const tx of [t1x, t2x]) {
-        const b = iso(tx, by, 4), top = iso(tx, by, 35)
-        ctx.strokeStyle = '#b4a187'; ctx.lineWidth = 5.2 * zoom
-        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.stroke()
-        ctx.strokeStyle = '#dfd3c0'; ctx.lineWidth = 2.4 * zoom
-        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.stroke()
-      }
-      const T1 = iso(t1x, by, 34), T2 = iso(t2x, by, 34), mid = iso((t1x + t2x) / 2, by, 10)
-      ctx.strokeStyle = 'rgba(130,114,94,0.8)'; ctx.lineWidth = 1.4 * zoom
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.quadraticCurveTo(T1.x, T1.y, mid.x, mid.y); ctx.quadraticCurveTo(T2.x, T2.y, p2.x, p2.y); ctx.stroke()
-    }
-
-    // South Steel Arch Bridge (y = 3.88)
-    {
-      const by = 3.88, wx = riverWestX(by) - 0.2, ex = riverEastX(by) + 0.18
-      const p1 = iso(wx, by, 6), p2 = iso(ex, by, 6), archTop = iso((wx + ex) / 2, by, 31)
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y + 8 * zoom); ctx.lineTo(p2.x, p2.y + 8 * zoom)
-      ctx.strokeStyle = 'rgba(20,28,36,0.09)'; ctx.lineWidth = 11 * zoom; ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y)
-      ctx.strokeStyle = '#627891'; ctx.lineWidth = 11.5 * zoom; ctx.stroke()
-      ctx.strokeStyle = '#e0e7f0'; ctx.lineWidth = 8 * zoom; ctx.stroke()
-      ctx.strokeStyle = '#4a6584'; ctx.lineWidth = 2.6 * zoom
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.quadraticCurveTo(archTop.x, archTop.y, p2.x, p2.y); ctx.stroke()
-    }
-
-    // Highlight selected/hovered building routes on pavement
+    // Highlight selected building's street routes
     const focus = activeId || hoveredId
     if (focus) {
       for (const r of routes) {
@@ -419,61 +490,132 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
         ctx.beginPath()
         r.pts.forEach((pt, i) => {
           const onB = pt.x > riverWestX(pt.y) && pt.x < riverEastX(pt.y)
-          const p = iso(pt.x, pt.y, onB ? 6.5 : 0.6)
+          const p = proj(pt.x, pt.y, onB ? 6.5 : 0.6)
           if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y)
         })
         ctx.strokeStyle = r.color === 'yellow' ? '#f5b400' : '#0147ba'
-        ctx.lineWidth = 3.4 * zoom; ctx.globalAlpha = 0.78; ctx.stroke(); ctx.globalAlpha = 1
+        ctx.lineWidth = 3.2 * zoom; ctx.globalAlpha = 0.78; ctx.stroke(); ctx.globalAlpha = 1
       }
+    }
+
+    ctx.restore() // end circular disk clip
+
+    // Crisp rim outline around circular disk
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(180, 168, 148, 0.65)'; ctx.lineWidth = 1.4; ctx.stroke()
+
+    // Two sculptural bridges drawn over the river (outside clip so towers rise cleanly)
+    drawBridge(-1.05, 'suspension')
+    drawBridge(1.05, 'arch')
+  }
+
+  function drawBridge(by, kind) {
+    const wx = riverWestX(by) - 0.18, ex = riverEastX(by) + 0.18
+    const p1 = proj(wx, by, 6), p2 = proj(ex, by, 6)
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y + 7 * zoom); ctx.lineTo(p2.x, p2.y + 7 * zoom)
+    ctx.strokeStyle = 'rgba(20,28,36,0.09)'; ctx.lineWidth = 10 * zoom; ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y)
+    ctx.strokeStyle = kind === 'suspension' ? (alertNames.size ? '#d97706' : '#a89882') : '#627891'
+    ctx.lineWidth = 11 * zoom; ctx.stroke()
+    ctx.strokeStyle = kind === 'suspension' ? '#ece6dc' : '#e0e7f0'
+    ctx.lineWidth = 7.5 * zoom; ctx.stroke()
+
+    if (kind === 'suspension') {
+      const t1x = wx + (ex - wx) * 0.28, t2x = wx + (ex - wx) * 0.72
+      for (const tx of [t1x, t2x]) {
+        const b = proj(tx, by, 4), top = proj(tx, by, 32)
+        ctx.strokeStyle = '#b4a187'; ctx.lineWidth = 4.6 * zoom
+        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.stroke()
+      }
+      const T1 = proj(t1x, by, 31), T2 = proj(t2x, by, 31), mid = proj((t1x + t2x) / 2, by, 9)
+      ctx.strokeStyle = 'rgba(130,114,94,0.8)'; ctx.lineWidth = 1.3 * zoom
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.quadraticCurveTo(T1.x, T1.y, mid.x, mid.y); ctx.quadraticCurveTo(T2.x, T2.y, p2.x, p2.y); ctx.stroke()
+    } else {
+      const archTop = proj((wx + ex) / 2, by, 28)
+      ctx.strokeStyle = '#4a6584'; ctx.lineWidth = 2.4 * zoom
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.quadraticCurveTo(archTop.x, archTop.y, p2.x, p2.y); ctx.stroke()
     }
   }
 
-  function drawIsoBox(x0, y0, sx, sy, z0, z1, cT, cL, cR, winMode = 'stripes', selected = false, busy = 0.5) {
-    const p0 = iso(x0, y0, z1), p1 = iso(x0 + sx, y0, z1), p2 = iso(x0 + sx, y0 + sy, z1), p3 = iso(x0, y0 + sy, z1)
-    const b1 = iso(x0 + sx, y0, z0), b2 = iso(x0 + sx, y0 + sy, z0), b3 = iso(x0, y0 + sy, z0)
-    ctx.beginPath(); ctx.moveTo(p3.x, p3.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(b2.x, b2.y); ctx.lineTo(b3.x, b3.y); ctx.closePath()
-    ctx.fillStyle = cL; ctx.fill()
-    ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b2.x, b2.y); ctx.closePath()
-    ctx.fillStyle = cR; ctx.fill()
-    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.closePath()
-    ctx.fillStyle = cT; ctx.fill()
-    ctx.strokeStyle = selected ? '#141c24' : 'rgba(255,255,255,0.7)'; ctx.lineWidth = selected ? 1.5 : 0.75; ctx.stroke()
-
+  // 360°-rotation-safe 3D box with automatic front-face culling & sunlight shading
+  function drawRotatedBox(wx, wy, hs, z0, z1, [cT, cL, cR], winMode = 'stripes', selected = false, busy = 0.5) {
+    const corners = [
+      [wx - hs, wy - hs],
+      [wx + hs, wy - hs],
+      [wx + hs, wy + hs],
+      [wx - hs, wy + hs],
+    ]
+    const centerDepth = proj(wx, wy, 0).depth
     const warmWin = busy > 0.65 ? 'rgba(255,244,204,0.88)' : 'rgba(255,255,255,0.52)'
-    if (winMode === 'stripes') {
-      const floors = Math.floor((z1 - z0 - 8) / 10)
-      ctx.strokeStyle = warmWin; ctx.lineWidth = 1.2 * zoom
-      for (let f = 1; f <= floors; f++) {
-        const z = z0 + 6 + f * 10
-        const wl1 = iso(x0 + 0.06, y0 + sy, z), wl2 = iso(x0 + sx - 0.06, y0 + sy, z)
-        const wr1 = iso(x0 + sx, y0 + 0.06, z), wr2 = iso(x0 + sx, y0 + sy - 0.06, z)
-        ctx.beginPath(); ctx.moveTo(wl1.x, wl1.y); ctx.lineTo(wl2.x, wl2.y); ctx.moveTo(wr1.x, wr1.y); ctx.lineTo(wr2.x, wr2.y); ctx.stroke()
+    let bestFace = null
+
+    const faces = []
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4]
+      const mid = proj((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, 0)
+      if (mid.depth > centerDepth) {
+        faces.push({ a, b, depth: mid.depth, lit: (i % 2 === 0) })
       }
-    } else if (winMode === 'glass_x') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.48)'; ctx.lineWidth = 1 * zoom
-      ctx.beginPath()
-      ctx.moveTo(p3.x, p3.y); ctx.lineTo(b2.x, b2.y); ctx.moveTo(p2.x, p2.y); ctx.lineTo(b3.x, b3.y)
-      ctx.moveTo(p2.x, p2.y); ctx.lineTo(b1.x, b1.y); ctx.moveTo(p1.x, p1.y); ctx.lineTo(b2.x, b2.y)
-      ctx.stroke()
-    } else if (winMode === 'brick') {
-      const floors = Math.floor((z1 - z0 - 8) / 11)
-      ctx.fillStyle = warmWin
-      for (let f = 1; f <= floors; f++) {
-        const z = z0 + 6 + f * 11
-        for (let c = 0.12; c < sx - 0.08; c += 0.16) {
-          const w = iso(x0 + c, y0 + sy, z)
-          ctx.fillRect(w.x - 1.4 * zoom, w.y - 2.3 * zoom, 2.8 * zoom, 3.8 * zoom)
+    }
+    faces.sort((u, v) => u.depth - v.depth)
+
+    for (const f of faces) {
+      const pA1 = proj(f.a[0], f.a[1], z1), pB1 = proj(f.b[0], f.b[1], z1)
+      const pB0 = proj(f.b[0], f.b[1], z0), pA0 = proj(f.a[0], f.a[1], z0)
+      ctx.beginPath(); ctx.moveTo(pA1.x, pA1.y); ctx.lineTo(pB1.x, pB1.y); ctx.lineTo(pB0.x, pB0.y); ctx.lineTo(pA0.x, pA0.y); ctx.closePath()
+      ctx.fillStyle = f.lit ? cL : cR; ctx.fill()
+
+      if (winMode === 'stripes') {
+        const floors = Math.floor((z1 - z0 - 8) / 10)
+        ctx.strokeStyle = warmWin; ctx.lineWidth = 1.15 * zoom
+        for (let fl = 1; fl <= floors; fl++) {
+          const z = z0 + 6 + fl * 10
+          const w1 = proj(f.a[0] + (f.b[0] - f.a[0]) * 0.1, f.a[1] + (f.b[1] - f.a[1]) * 0.1, z)
+          const w2 = proj(f.a[0] + (f.b[0] - f.a[0]) * 0.9, f.a[1] + (f.b[1] - f.a[1]) * 0.9, z)
+          ctx.beginPath(); ctx.moveTo(w1.x, w1.y); ctx.lineTo(w2.x, w2.y); ctx.stroke()
+        }
+      } else if (winMode === 'glass_x') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 0.9 * zoom
+        ctx.beginPath(); ctx.moveTo(pA1.x, pA1.y); ctx.lineTo(pB0.x, pB0.y); ctx.moveTo(pB1.x, pB1.y); ctx.lineTo(pA0.x, pA0.y); ctx.stroke()
+      } else if (winMode === 'brick') {
+        const floors = Math.floor((z1 - z0 - 8) / 11)
+        ctx.fillStyle = warmWin
+        for (let fl = 1; fl <= floors; fl++) {
+          const z = z0 + 6 + fl * 11
+          for (const t of [0.22, 0.5, 0.78]) {
+            const w = proj(f.a[0] + (f.b[0] - f.a[0]) * t, f.a[1] + (f.b[1] - f.a[1]) * t, z)
+            ctx.fillRect(w.x - 1.3 * zoom, w.y - 2.2 * zoom, 2.6 * zoom, 3.6 * zoom)
+          }
         }
       }
+      if (!bestFace || f.depth > bestFace.depth) bestFace = f
     }
+
+    // Roof
+    ctx.beginPath()
+    corners.forEach((c, i) => { const p = proj(c[0], c[1], z1); if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y) })
+    ctx.closePath()
+    ctx.fillStyle = cT; ctx.fill()
+    ctx.strokeStyle = selected ? '#141c24' : 'rgba(255,255,255,0.7)'; ctx.lineWidth = selected ? 1.5 : 0.75; ctx.stroke()
+    return bestFace
   }
 
-  function drawFacadeLogo(b, gx, gy, s, h) {
-    const logoZ = b.style === 'glass_slant' ? Math.max(22, h - 32) : Math.max(22, h * 0.54)
-    const pos = iso(gx + s * 0.5, gy + s, logoZ)
+  function drawFacadeLogoOnFace(b, face, zLogo) {
+    if (!face) return
+    const pA = proj(face.a[0], face.a[1], zLogo)
+    const pB = proj(face.b[0], face.b[1], zLogo)
+    const left = pA.x <= pB.x ? pA : pB
+    const right = pA.x <= pB.x ? pB : pA
+    const dx = right.x - left.x, dy = right.y - left.y
+    const len = Math.hypot(dx, dy)
+    if (len < 12) return
+    const ux = dx / len, uy = dy / len
+    const mx = (left.x + right.x) * 0.5, my = (left.y + right.y) * 0.5
+
     ctx.save()
-    ctx.translate(pos.x, pos.y)
-    ctx.transform(1, 0.52, 0, 1, 0, 0)
+    ctx.translate(mx, my)
+    ctx.transform(ux, uy, 0, 1, 0, 0)
     ctx.scale(zoom, zoom)
     ctx.fillStyle = 'rgba(20,28,36,0.14)'
     ctx.beginPath(); ctx.roundRect(-8.5, -8, 18, 18, 4); ctx.fill()
@@ -491,78 +633,66 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
   }
 
   function drawSkyscraper(b, alpha, time) {
-    const s = 0.62, gx = b.gx + 0.06, gy = b.gy + 0.06, h = b.h
-    const [cT, cL, cR] = b.color
+    b.displayH += (b.h - b.displayH) * 0.06
+    const h = b.displayH
+    const hs = 0.28
     const isSel = selectedId === b.id || hoveredId === b.id || activeId === b.id
     const isAlert = alertNames.has(b.fullName.toLocaleLowerCase()) || alertNames.has(b.name.toLocaleLowerCase())
 
     ctx.globalAlpha = alpha
-    poly([[gx - 0.05, gy - 0.05], [gx + s + 0.05, gy - 0.05], [gx + s + 0.05, gy + s + 0.05], [gx - 0.05, gy + s + 0.05]], '#ebe5da', '#d7cfc0', 0.8)
-
-    const sh0 = iso(gx + s, gy, 0), sh1 = iso(gx + s + 0.34, gy - 0.14, 0), sh2 = iso(gx + s + 0.34, gy + s - 0.14, 0), sh3 = iso(gx + s, gy + s, 0)
-    ctx.beginPath(); ctx.moveTo(sh0.x, sh0.y); ctx.lineTo(sh1.x, sh1.y); ctx.lineTo(sh2.x, sh2.y); ctx.lineTo(sh3.x, sh3.y); ctx.closePath()
-    ctx.fillStyle = 'rgba(20,28,36,0.085)'; ctx.fill()
+    // Courtyard pad
+    poly([[b.wx - hs - 0.05, b.wy - hs - 0.05], [b.wx + hs + 0.05, b.wy - hs - 0.05], [b.wx + hs + 0.05, b.wy + hs + 0.05], [b.wx - hs - 0.05, b.wy + hs + 0.05]], '#ebe5da', '#d7cfc0', 0.8)
 
     let topZ = h + 18
+    let face = null
     if (b.style === 'artdeco') {
-      drawIsoBox(gx, gy, s, s, 0, h * 0.7, cT, cL, cR, 'stripes', isSel, b.busy)
-      drawIsoBox(gx + 0.08, gy + 0.08, s - 0.16, s - 0.16, h * 0.7, h * 0.9, cT, cL, cR, 'stripes', isSel, b.busy)
-      drawIsoBox(gx + 0.16, gy + 0.16, s - 0.32, s - 0.32, h * 0.9, h + 10, '#ffffff', cL, cR, 'none', isSel, b.busy)
-      const sp0 = iso(gx + s / 2, gy + s / 2, h + 10), sp1 = iso(gx + s / 2, gy + s / 2, h + 38)
+      face = drawRotatedBox(b.wx, b.wy, hs, 0, h * 0.72, b.color, 'stripes', isSel, b.busy)
+      drawRotatedBox(b.wx, b.wy, hs * 0.74, h * 0.72, h * 0.92, b.color, 'stripes', isSel, b.busy)
+      drawRotatedBox(b.wx, b.wy, hs * 0.48, h * 0.92, h + 8, ['#ffffff', b.color[1], b.color[2]], 'none', isSel, b.busy)
+      const sp0 = proj(b.wx, b.wy, h + 8), sp1 = proj(b.wx, b.wy, h + 34)
       ctx.beginPath(); ctx.moveTo(sp0.x, sp0.y); ctx.lineTo(sp1.x, sp1.y)
-      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.6 * zoom; ctx.stroke()
-      topZ = h + 46
-    } else if (b.style === 'flatiron') {
-      const pA = iso(gx, gy + s, h), pB = iso(gx + s, gy + s, h), pC = iso(gx + s * 0.45, gy, h)
-      const bA = iso(gx, gy + s, 0), bB = iso(gx + s, gy + s, 0), bC = iso(gx + s * 0.45, gy, 0)
-      ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.lineTo(bB.x, bB.y); ctx.lineTo(bA.x, bA.y); ctx.closePath(); ctx.fillStyle = cL; ctx.fill()
-      ctx.beginPath(); ctx.moveTo(pB.x, pB.y); ctx.lineTo(pC.x, pC.y); ctx.lineTo(bC.x, bC.y); ctx.lineTo(bB.x, bB.y); ctx.closePath(); ctx.fillStyle = cR; ctx.fill()
-      ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.lineTo(pC.x, pC.y); ctx.closePath(); ctx.fillStyle = cT; ctx.fill()
-      ctx.strokeStyle = isSel ? '#141c24' : 'rgba(255,255,255,0.75)'; ctx.lineWidth = isSel ? 1.5 : 0.8; ctx.stroke()
-      topZ = h + 18
+      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5 * zoom; ctx.stroke()
+      topZ = h + 42
     } else if (b.style === 'glass_slant') {
-      drawIsoBox(gx, gy, s, s, 0, Math.max(24, h - 18), cT, cL, cR, 'glass_x', isSel, b.busy)
-      const baseH = Math.max(24, h - 18)
-      const p0 = iso(gx, gy, h + 10), p1 = iso(gx + s, gy, h + 10), p2 = iso(gx + s, gy + s, baseH), p3 = iso(gx, gy + s, baseH)
-      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.closePath()
-      ctx.fillStyle = 'rgba(255,255,255,0.78)'; ctx.fill(); ctx.strokeStyle = cR; ctx.lineWidth = 1.1; ctx.stroke()
-      topZ = h + 22
+      face = drawRotatedBox(b.wx, b.wy, hs, 0, h, b.color, 'glass_x', isSel, b.busy)
+      topZ = h + 18
     } else if (b.style === 'dome') {
-      drawIsoBox(gx, gy, s, s, 0, h * 0.72, cT, cL, cR, 'stripes', isSel, b.busy)
-      drawIsoBox(gx + 0.1, gy + 0.1, s - 0.2, s - 0.2, h * 0.72, h * 0.88, cT, cL, cR, 'none', isSel, b.busy)
-      const dc = iso(gx + s / 2, gy + s / 2, h * 0.88)
-      ctx.beginPath(); ctx.arc(dc.x, dc.y, 12.5 * zoom, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#47ab8f'; ctx.fill()
-      topZ = h * 0.88 + 24
+      face = drawRotatedBox(b.wx, b.wy, hs, 0, h * 0.76, b.color, 'stripes', isSel, b.busy)
+      drawRotatedBox(b.wx, b.wy, hs * 0.72, h * 0.76, h * 0.9, b.color, 'none', isSel, b.busy)
+      const dc = proj(b.wx, b.wy, h * 0.9)
+      ctx.beginPath(); ctx.arc(dc.x, dc.y, 12 * zoom, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#47ab8f'; ctx.fill()
+      topZ = h * 0.9 + 22
     } else if (b.style === 'brick_loft') {
-      drawIsoBox(gx, gy, s, s, 0, h, cT, cL, cR, 'brick', isSel, b.busy)
-      const wt = iso(gx + 0.22, gy + 0.22, h + 4)
+      face = drawRotatedBox(b.wx, b.wy, hs, 0, h, b.color, 'brick', isSel, b.busy)
+      const wt = proj(b.wx - 0.06, b.wy - 0.06, h + 3)
       ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1
       ctx.beginPath(); ctx.moveTo(wt.x - 3, wt.y); ctx.lineTo(wt.x - 3, wt.y - 5); ctx.moveTo(wt.x + 3, wt.y); ctx.lineTo(wt.x + 3, wt.y - 5); ctx.stroke()
-      ctx.fillStyle = '#9c6b45'; ctx.fillRect(wt.x - 4.5, wt.y - 12, 9, 7)
-      ctx.beginPath(); ctx.moveTo(wt.x - 5.5, wt.y - 12); ctx.lineTo(wt.x, wt.y - 17); ctx.lineTo(wt.x + 5.5, wt.y - 12); ctx.closePath()
-      ctx.fillStyle = '#754d30'; ctx.fill()
-      topZ = h + 24
+      ctx.fillStyle = '#9c6b45'; ctx.fillRect(wt.x - 4.5, wt.y - 11, 9, 6.5)
+      ctx.beginPath(); ctx.moveTo(wt.x - 5.5, wt.y - 11); ctx.lineTo(wt.x, wt.y - 16); ctx.lineTo(wt.x + 5.5, wt.y - 11); ctx.closePath(); ctx.fillStyle = '#754d30'; ctx.fill()
+      topZ = h + 22
+    } else if (b.style === 'flatiron') {
+      face = drawRotatedBox(b.wx, b.wy, hs * 0.88, 0, h, b.color, 'stripes', isSel, b.busy)
+      topZ = h + 16
     } else {
-      drawIsoBox(gx, gy, s, s, 0, h * 0.65, cT, cL, cR, 'stripes', isSel, b.busy)
-      drawIsoBox(gx + 0.08, gy + 0.08, s - 0.16, s - 0.16, h * 0.65, h, cT, cL, cR, 'stripes', isSel, b.busy)
-      const rg = iso(gx + s * 0.5, gy + s * 0.5, h + 3)
-      ctx.beginPath(); ctx.arc(rg.x - 4 * zoom, rg.y, 3.8 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#38ad74'; ctx.fill()
-      ctx.beginPath(); ctx.arc(rg.x + 4 * zoom, rg.y + 1, 3 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#60d394'; ctx.fill()
-      topZ = h + 20
+      face = drawRotatedBox(b.wx, b.wy, hs, 0, h * 0.68, b.color, 'stripes', isSel, b.busy)
+      drawRotatedBox(b.wx, b.wy, hs * 0.72, h * 0.68, h, b.color, 'stripes', isSel, b.busy)
+      const rg = proj(b.wx, b.wy, h + 3)
+      ctx.beginPath(); ctx.arc(rg.x - 3.5 * zoom, rg.y, 3.6 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#38ad74'; ctx.fill()
+      ctx.beginPath(); ctx.arc(rg.x + 3.5 * zoom, rg.y + 1, 2.8 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#60d394'; ctx.fill()
+      topZ = h + 18
     }
 
-    drawFacadeLogo(b, gx, gy, s, h)
+    drawFacadeLogoOnFace(b, face, Math.max(20, h * 0.5))
 
     if (isAlert) {
-      const bp = iso(gx + s / 2, gy + s / 2, topZ - 6)
+      const bp = proj(b.wx, b.wy, topZ - 5)
       const pulse = 0.5 + 0.5 * Math.sin(time * 0.008)
       ctx.beginPath(); ctx.arc(bp.x, bp.y, (5 + pulse * 8) * zoom, 0, Math.PI * 2)
       ctx.fillStyle = `rgba(217, 56, 41, ${0.35 * (1 - pulse)})`; ctx.fill()
-      ctx.beginPath(); ctx.arc(bp.x, bp.y, 3.4 * zoom, 0, Math.PI * 2)
-      ctx.fillStyle = '#d93829'; ctx.fill()
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, 3.4 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#d93829'; ctx.fill()
     }
 
-    const lbl = iso(gx + s / 2, gy + s / 2, topZ + (isAlert ? 6 : 0))
+    const lbl = proj(b.wx, b.wy, topZ + (isAlert ? 6 : 0))
     ctx.textAlign = 'center'
     ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, sans-serif'
     const tw = ctx.measureText(b.name).width
@@ -571,8 +701,8 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
     ctx.fillStyle = (isSel || isAlert) ? '#ffffff' : '#141c24'
     ctx.fillText(b.name, lbl.x, lbl.y - 1)
 
-    const center = iso(gx + s / 2, gy + s / 2, h * 0.45)
-    hitBoxes.push({ id: b.id, x: center.x, y: center.y, r: 34 * zoom })
+    const center = proj(b.wx, b.wy, h * 0.45)
+    hitBoxes.push({ id: b.id, x: center.x, y: center.y, r: 32 * zoom })
     ctx.globalAlpha = 1; ctx.textAlign = 'left'
   }
 
@@ -582,9 +712,9 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
     const pos = samplePath(v.route.pts, v.u)
     const onBridge = pos.x > riverWestX(pos.y) && pos.x < riverEastX(pos.y)
     const z = onBridge ? 6 : 0
-    const gx = pos.x + v.laneOffset, gy = pos.y + v.laneOffset
-    const p = iso(gx, gy, z)
-    const pNext = iso(gx + pos.dx * 0.1, gy + pos.dy * 0.1, z)
+    const wx = pos.x + v.laneOffset, wy = pos.y + v.laneOffset
+    const p = proj(wx, wy, z)
+    const pNext = proj(wx + pos.dx * 0.1, wy + pos.dy * 0.1, z)
     const angle = Math.atan2(pNext.y - p.y, pNext.x - p.x)
     const isTruck = v.route.size === 'truck'
     const isYellow = v.route.color === 'yellow'
@@ -592,15 +722,13 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
     if (!labelOnly) {
       ctx.save()
       ctx.globalAlpha = rel ? (v.route.active ? 1 : 0.45) : 0.1
-      const len = isTruck ? 21 : 16
-      const half = len / 2
+      const len = isTruck ? 21 : 16, half = len / 2
       const bodyCol = isYellow ? '#f5b400' : '#0147ba'
       const sideCol = isYellow ? '#d49800' : '#01348c'
       const roofCol = isYellow ? '#ffd54f' : '#4080f7'
 
       ctx.save(); ctx.translate(p.x, p.y + 1.2 * zoom); ctx.rotate(angle); ctx.scale(zoom, zoom)
-      ctx.fillStyle = 'rgba(20,28,36,0.34)'
-      ctx.beginPath(); ctx.roundRect(-half, -3.4, len, 6.8, 2.2); ctx.fill()
+      ctx.fillStyle = 'rgba(20,28,36,0.34)'; ctx.beginPath(); ctx.roundRect(-half, -3.4, len, 6.8, 2.2); ctx.fill()
       ctx.restore()
 
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(angle); ctx.scale(zoom, zoom)
@@ -653,30 +781,26 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
     return null
   }
 
+  // Drag horizontally to spin the Flat-Earth disk; click to select a building
   const onPointerDown = e => {
     dragging = true; dragMoved = false
-    dragStartX = e.clientX - panX; dragStartY = e.clientY - panY
+    dragStartX = e.clientX; dragStartRot = rot
     canvas.setPointerCapture?.(e.pointerId)
   }
   const onPointerMove = e => {
     if (dragging) {
-      const nx = e.clientX - dragStartX, ny = e.clientY - dragStartY
-      if (Math.hypot(nx - panX, ny - panY) > 4) dragMoved = true
-      panX = nx; panY = ny
+      const dx = e.clientX - dragStartX
+      if (Math.abs(dx) > 4) dragMoved = true
+      rot = dragStartRot + dx * 0.006
       return
     }
     const hit = hitTest(e.clientX, e.clientY)
-    if (hit !== hoveredId) {
-      hoveredId = hit
-      onHover?.(hit)
-      onTip?.(hit)
-    }
+    if (hit !== hoveredId) { hoveredId = hit; onHover?.(hit); onTip?.(hit) }
   }
   const onPointerUp = e => {
     dragging = false
     if (dragMoved) return
-    const hit = hitTest(e.clientX, e.clientY)
-    onSelect?.(hit)
+    onSelect?.(hitTest(e.clientX, e.clientY))
   }
   const onPointerLeave = () => {
     dragging = false
@@ -684,7 +808,7 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
   }
   const onWheel = e => {
     e.preventDefault()
-    zoom = Math.max(0.7, Math.min(1.65, zoom - e.deltaY * 0.001))
+    zoom = Math.max(0.7, Math.min(1.6, zoom - e.deltaY * 0.001))
   }
 
   canvas.addEventListener('pointerdown', onPointerDown)
@@ -700,31 +824,44 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      tile = Math.min(width / 12.6, height / 7.9)
-      baseOx = width * 0.42
-      baseOy = height * 0.24
+      scale = Math.min(width / 8.2, height / 5.4)
+      cx = width * 0.5
+      cy = height * 0.54
     },
-    update(graph, alerts = []) {
-      const layout = layoutCity(graph, buildings)
-      buildings = layout.buildings
-      routes = layout.routes
+    update(graph, alerts = [], { force = false } = {}) {
       alertNames = new Set((alerts ?? []).filter(a => !a.muted).map(a => String(a.program ?? '').toLocaleLowerCase()))
-      syncVehicles()
+      const now = Date.now()
+      // Dedicated calmer refresh cadence (every 5s) unless first sample or forced by user filter/select
+      if (force || !lastDataAt || now - lastDataAt >= CITY_REFRESH_MS) {
+        applyGraph(graph, now)
+      } else {
+        pendingGraph = graph
+      }
     },
     highlight(active, selected) {
       activeId = active
       selectedId = selected
     },
+    setOrbit(enabled) {
+      autoRotate = Boolean(enabled)
+    },
     reset() {
-      panX = 0; panY = 0; zoom = 1
+      rot = -0.35; zoom = 1
     },
     draw(time, { fresh = true, warmingUp = false, reducedMotion = false } = {}) {
       const dt = lastFrame ? Math.min(50, time - lastFrame) : 16
       lastFrame = time
       const animate = Boolean(fresh && !warmingUp && !reducedMotion)
 
+      if (pendingGraph && Date.now() - lastDataAt >= CITY_REFRESH_MS) {
+        applyGraph(pendingGraph, Date.now())
+      }
+      if (animate && autoRotate && !dragging) {
+        rot += dt * 0.000007
+      }
+
       ctx.clearRect(0, 0, width, height)
-      drawGround(time, dt, animate)
+      drawFlatEarthDisk(time, dt, animate)
 
       if (animate) {
         for (const v of vehicles) {
@@ -746,20 +883,20 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
       }
 
       const drawables = []
-      for (const a of AMBIENT_BLOCKS) drawables.push({ kind: 'amb', depth: a.gx + a.gy + 0.6, a })
-      for (const b of buildings) drawables.push({ kind: 'b', depth: b.gx + b.gy + 0.85, b })
+      for (const a of AMBIENT_BLOCKS) drawables.push({ kind: 'amb', depth: proj(a.wx, a.wy, 0).depth, a })
+      for (const b of buildings) drawables.push({ kind: 'b', depth: proj(b.wx, b.wy, 0).depth, b })
       for (const v of vehicles) {
         const pos = samplePath(v.route.pts, v.u)
-        drawables.push({ kind: 'v', depth: pos.x + pos.y, v })
+        drawables.push({ kind: 'v', depth: proj(pos.x, pos.y, 0).depth, v })
       }
       drawables.sort((a, b) => a.depth - b.depth)
 
       for (const item of drawables) {
         if (item.kind === 'amb') {
           ctx.globalAlpha = focus ? 0.28 : 0.86
-          drawIsoBox(item.a.gx, item.a.gy, item.a.s, item.a.s, 0, item.a.h, item.a.c[0], item.a.c[1], item.a.c[2], 'none', false, 0.2)
+          drawRotatedBox(item.a.wx, item.a.wy, item.a.hs, 0, item.a.h, item.a.c, 'none', false, 0.2)
           if (item.a.garden) {
-            const g = iso(item.a.gx + item.a.s * 0.5, item.a.gy + item.a.s * 0.5, item.a.h + 2)
+            const g = proj(item.a.wx, item.a.wy, item.a.h + 2)
             ctx.beginPath(); ctx.arc(g.x, g.y, 3 * zoom, 0, Math.PI * 2); ctx.fillStyle = '#4cb87f'; ctx.fill()
           }
           ctx.globalAlpha = 1
