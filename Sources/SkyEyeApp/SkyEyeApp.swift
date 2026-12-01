@@ -103,13 +103,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ServicesWindowController.shared.show(manager: manager, monitor: monitor, route: route ?? .list)
         }
         if CommandLine.arguments.contains("--open-canvas") {
-            CanvasWindowController.shared.show(manager: manager)
+            MainWindowController.shared.show(page: .canvas, manager: manager, monitor: monitor)
         }
         if CommandLine.arguments.contains("--open-monitoring") {
-            MonitoringWindowController.shared.show(manager: manager, monitor: monitor)
+            MainWindowController.shared.show(page: .monitoring, manager: manager, monitor: monitor)
         }
         if CommandLine.arguments.contains("--open-ports") {
-            PortsWindowController.shared.show(manager: manager, monitor: monitor)
+            MainWindowController.shared.show(page: .ports, manager: manager, monitor: monitor)
         } else {
             // One scan once things have settled, so the menu's Ports button knows whether anything needs a look.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [monitor] in monitor.rescanInBackground() }

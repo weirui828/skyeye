@@ -211,68 +211,6 @@ final class NetworkMonitor: ObservableObject {
     }
 }
 
-/// Opened from the menu; closing it leaves the menu bar app running and stops the periodic scan.
-@MainActor
-final class PortsWindowController: NSObject, NSWindowDelegate {
-    static let shared = PortsWindowController()
-    private var window: NSWindow?
-    private weak var monitor: NetworkMonitor?
-
-    func show(manager: ServiceManager, monitor: NetworkMonitor) {
-        if window == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered, defer: false
-            )
-            window.title = "SkyEye — Ports & Network"
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(
-                rootView: PortsWorkspace().environmentObject(manager).environmentObject(monitor)
-                    .defaultAppStorage(Preferences.store)
-            )
-            window.contentMinSize = NSSize(width: 900, height: 560)
-            window.center()
-            if !Preferences.isCustomHome {
-                window.setFrameUsingName("SkyEyePorts")
-                window.setFrameAutosaveName("SkyEyePorts")
-            }
-            window.delegate = self
-            self.window = window
-        }
-        self.monitor = monitor
-        monitor.startPolling()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        monitor?.stopPolling()
-    }
-}
-
-/// The menu's way in, with a dot when something needs a look.
-struct PortsButton: View {
-    @EnvironmentObject private var manager: ServiceManager
-    @EnvironmentObject private var monitor: NetworkMonitor
-
-    var body: some View {
-        let count = monitor.attentionCount
-        Button {
-            PortsWindowController.shared.show(manager: manager, monitor: monitor)
-        } label: {
-            Image(systemName: "shield.lefthalf.filled")
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 {
-                        Circle().fill(Tone.bad).frame(width: 5, height: 5).offset(x: 3, y: -2)
-                    }
-                }
-        }
-        .help(count > 0 ? "Ports — \(count) need a look" : "Ports — ports and network")
-        .accessibilityLabel(count > 0 ? "Ports and network, \(count) need a look" : "Ports and network")
-    }
-}
-
 // MARK: Formatting
 
 private extension PortRisk {
@@ -356,7 +294,7 @@ struct PortsWorkspace: View {
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Scanning this Mac…").foregroundStyle(.secondary)
+                    Text("Scanning local ports…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -370,7 +308,7 @@ struct PortsWorkspace: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             BrandMark(size: 26)
-            Text("Ports & network").font(.system(size: 15, weight: .semibold))
+            Text("Ports").font(.system(size: 15, weight: .semibold))
             if let scan = monitor.scan {
                 let ports = scan.programs.reduce(0) { $0 + $1.ports.count }
                 Chip(text: scan.programs.isEmpty
@@ -441,7 +379,7 @@ struct PortsWorkspace: View {
             Tile(symbol: "arrow.up.arrow.down", count: scan.programs.reduce(0) { $0 + $1.ports.count },
                  label: "ports listening", color: Brand.tint)
             Tile(symbol: "arrow.up.right", count: scan.outgoing.count,
-                 label: alerts > 0 ? "talking out · \(alerts) flagged" : "programs talking out",
+                 label: alerts > 0 ? "outbound · \(alerts) flagged" : "outbound programs",
                  color: alerts > 0 ? Tone.bad : Brand.tint)
         }
         .padding(.horizontal, 16)
@@ -452,11 +390,11 @@ struct PortsWorkspace: View {
 
     @ViewBuilder
     private func charts(_ scan: NetworkScan) -> some View {
+        let activeTab = chartTab == "traffic" ? "ports" : chartTab
         if let directory = ChartBoard.directory {
             VStack(spacing: 0) {
                 Picker("Charts", selection: $chartTab) {
                     Text("Ports").tag("ports")
-                    Text("Traffic").tag("traffic")
                     Text("Processes").tag("processes")
                 }
                 .pickerStyle(.segmented)
@@ -465,13 +403,16 @@ struct PortsWorkspace: View {
                 .padding(.top, 10)
                 .padding(.bottom, 2)
                 ChartBoard(
-                    directory: directory, json: scan.chartJSON(), history: monitor.historyJSON, tab: chartTab, selected: selected
+                    directory: directory, json: scan.chartJSON(), history: monitor.historyJSON, tab: activeTab, selected: selected
                 ) { pid in
                     reveal(pid, in: scan)
                 }
             }
+            .onAppear {
+                if chartTab == "traffic" { chartTab = "ports" }
+            }
         } else {
-            Text("Charts are part of the packaged app.\nBuild it with scripts/build.sh to see them.")
+            Text("Build the app bundle with scripts/build.sh to view charts.")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -506,7 +447,7 @@ struct PortsWorkspace: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !attention.isEmpty {
                         VStack(alignment: .leading, spacing: 7) {
-                            heading("Needs a look", count: attention.count, id: nil)
+                            heading("Needs review", count: attention.count, id: nil)
                             ForEach(attention) { row($0, now: scan.scannedAt) }
                         }
                     }
@@ -585,7 +526,7 @@ struct PortsWorkspace: View {
                     if alerts.isEmpty {
                         Label("Nothing suspicious", systemImage: "checkmark.circle").foregroundStyle(Tone.good)
                     } else {
-                        Label("\(alerts.count) " + (alerts.count == 1 ? "program needs" : "programs need") + " a look",
+                        Label("\(alerts.count) " + (alerts.count == 1 ? "program needs" : "programs need") + " review",
                               systemImage: "flag.fill").foregroundStyle(Tone.bad)
                     }
                     Text((noted.isEmpty ? "" : "· \(noted.count) with notes ") + "· checked every 30s, kept for a day")
@@ -595,7 +536,7 @@ struct PortsWorkspace: View {
                 .padding(.horizontal, 2)
                 ForEach(shown) { TalkerRow(talker: $0) }
                 if talkers.count > shown.count || showsAllTalkers {
-                    Button(showsAllTalkers ? "Show fewer" : "\(talkers.count - shown.count) more programs") {
+                    Button(showsAllTalkers ? "Show less" : "\(talkers.count - shown.count) more programs") {
                         showsAllTalkers.toggle()
                     }
                     .buttonStyle(QuietButtonStyle())
@@ -733,7 +674,7 @@ private struct ProgramRow: View {
                      ? "Stop the service \(program.service!)?"
                      : "Stop \(program.name)? Ends pid \(program.stopPids.map(String.init).joined(separator: ", ")).")
                     .font(.caption).foregroundStyle(Tone.warn)
-                Button("Stop it", role: .destructive, action: stop)
+                Button("Stop", role: .destructive, action: stop)
                 Button("Cancel", action: cancel)
             }
             .buttonStyle(PillButtonStyle())

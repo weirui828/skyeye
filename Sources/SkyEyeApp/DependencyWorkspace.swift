@@ -2,34 +2,6 @@ import AppKit
 import SkyEyeCore
 import SwiftUI
 
-/// Opened explicitly from the menu; closing it leaves the menu bar app running.
-@MainActor
-final class CanvasWindowController {
-    static let shared = CanvasWindowController()
-    private var window: NSWindow?
-
-    func show(manager: ServiceManager) {
-        if window == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered, defer: false
-            )
-            window.title = "SkyEye — Dependency Canvas"
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(
-                rootView: DependencyWorkspace().environmentObject(manager).defaultAppStorage(Preferences.store)
-            )
-            window.contentMinSize = NSSize(width: 800, height: 520)
-            window.center()
-            if !Preferences.isCustomHome { window.setFrameAutosaveName("SkyEyeDependencyCanvas") }
-            self.window = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
 private struct NodePoint: Codable {
     var x: Double
     var y: Double
@@ -106,7 +78,7 @@ struct DependencyWorkspace: View {
                             Text("Nothing to connect yet").font(.title3.weight(.semibold)).padding(.top, 4)
                             Text("Add services, then draw a line from each one to the services that need it.")
                                 .foregroundStyle(.secondary)
-                            Button { route = .edit(nil) } label: { Label("Add a service", systemImage: "plus") }
+                            Button { route = .edit(nil) } label: { Label("Add service", systemImage: "plus") }
                                 .buttonStyle(PillButtonStyle(prominent: true))
                                 .padding(.top, 2)
                         }
@@ -219,7 +191,7 @@ struct DependencyWorkspace: View {
             }
             Button("Cancel", role: .cancel) { confirmStop = nil }
         } message: {
-            Text("Selected services and their active dependents will stop, with dependents first. Shared prerequisites will keep running.")
+            Text("SkyEye stops dependent services first, then the selected services. Shared dependencies keep running.")
         }
     }
 
