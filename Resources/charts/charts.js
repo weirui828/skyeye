@@ -3,7 +3,7 @@
 // Colors live in charts.css so light and dark follow the app.
 
 import { beeswarmSvg, ringsSvg, timelineSvg, treemapSvg } from './ports.js'
-import { bundleSvg, treeSvg } from './processes.js'
+import { treeSvg } from './processes.js'
 import { flowSvg, mountSunburst, ridgelineSvg } from './traffic.js'
 import { bytes, memory } from './util.js'
 import { mountMonitoring } from './monitoring.js'
@@ -47,7 +47,7 @@ const CARDS = {
     { id: 'treemap', draw: (el, c) => fill(el, treemapSvg(c.programs, c.now, c.width), chart => [`${memory(chart.kb)} of memory`, 'by project']) },
   ],
   traffic: [
-    { id: 'flow', draw: (el, c) => fill(el, flowSvg(c.talkers, c.width), chart => ['Who programs talk to', `${c.talkers.length} programs → ${chart.services} services, by connections`]) },
+    { id: 'flow', draw: (el, c) => fill(el, flowSvg(c.talkers, c.width), chart => ['Outbound destinations', `${c.talkers.length} programs → ${chart.services} services, by connections`]) },
     {
       id: 'sunburst',
       draw: (el, c) => {
@@ -66,26 +66,12 @@ const CARDS = {
     },
   ],
   processes: [
-    { id: 'tree', draw: (el, c) => fill(el, treeSvg(c.scan.tree, c.programs, c.width, state.tree), chart => ['Who started what', `${chart.listeners} listening programs · click a branch to fold it`]) },
-    {
-      id: 'bundle',
-      draw: (el, c) => {
-        const chart = bundleSvg(c.scan.local, c.programs, c.width)
-        if (chart) {
-          return fill(el, chart, () => [
-            'Connections inside this Mac',
-            chart.undeclared > 0 ? `${chart.undeclared} not declared as dependencies · point at a program` : 'which program has which port open · point at a program',
-          ])
-        }
-        note(el, 'No program on this Mac has another program’s port open right now.')
-        return ['Connections inside this Mac', 'which program has which port open']
-      },
-    },
+    { id: 'tree', draw: (el, c) => fill(el, treeSvg(c.scan.tree, c.programs, c.width, state.tree), chart => ['Process tree', `${chart.listeners} listening programs · click a branch to collapse it`]) },
   ],
 }
 const EMPTY = {
   ports: 'Nothing is listening.',
-  traffic: 'No program is talking to another machine right now.',
+  traffic: 'No program has outbound connections right now.',
   processes: 'Nothing is listening.',
 }
 

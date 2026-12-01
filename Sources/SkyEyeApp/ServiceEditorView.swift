@@ -91,7 +91,7 @@ struct ServiceEditorView: View {
                 ErrorBanner(message: error) { self.error = nil }
             }
             if needsApproval {
-                Label("Waiting for approval — saving changes won't approve this command.", systemImage: "checkmark.shield.fill")
+                Label("Waiting for approval — saving changes will not approve this command.", systemImage: "checkmark.shield.fill")
                     .labelStyle(TightLabelStyle(spacing: 6))
                     .font(.caption)
                     .foregroundStyle(Tone.warn)
@@ -133,7 +133,7 @@ struct ServiceEditorView: View {
             Button("Discard Changes", role: .destructive) { route = .list }
             Button("Keep Editing", role: .cancel) {}
         } message: {
-            Text(original.map { "Your edits to '\($0.name)' will be lost." } ?? "Your new service won't be saved.")
+            Text(original.map { "SkyEye will discard your edits to '\($0.name)'." } ?? "SkyEye will not save this new service.")
         }
     }
 

@@ -91,7 +91,7 @@ struct SettingsView: View {
             Button("Turn Off Approval", role: .destructive) { setRequireApproval(false) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Anything that can add or change a service — including the CLI and AI agents — could then run commands on this Mac without asking you first.")
+            Text("Any tool that adds or edits a service (including the CLI and AI agents) can run commands locally without your approval.")
         }
     }
 
@@ -110,7 +110,7 @@ struct SettingsView: View {
                 title: "Keep services running when SkyEye quits",
                 isOn: boolSetting(\.keepRunningOnQuit)
             )
-            .help("Services stay up after SkyEye quits and are taken back over on the next launch.")
+            .help("Services stay running after SkyEye quits and reattach on the next launch.")
             Divider()
             Picker("Start with SkyEye", selection: Binding(
                 get: { manager.config.settings.autoStartMode },
@@ -193,15 +193,15 @@ struct SettingsView: View {
             }
             Divider()
             SettingsToggle(
-                title: "Ask whois registries who owns unknown addresses",
+                title: "Query whois registries for unknown addresses",
                 isOn: boolSetting(\.whoisLookups)
             )
-            .help("The ports page names who each program talks to from a built-in table and reverse DNS. Turning this on also sends addresses those can't name to public registries such as ARIN and RIPE.")
+            .help("SkyEye identifies remote addresses with a built-in table and reverse DNS. If an address is unknown, this option queries public registries such as ARIN and RIPE.")
             SettingsToggle(
                 title: "Watch the network and alert on suspicious activity",
                 isOn: boolSetting(\.watchNetwork)
             )
-            .help("Once you have opened Ports or Monitoring, SkyEye scans the network every minute, also when its windows are closed, and sends a notification for unsigned programs that go online, risky ports, connections in from outside and upload spikes.")
+            .help("SkyEye scans the network every minute, even when its window is closed. It alerts you on unsigned outbound programs, risky ports, inbound connections, and upload spikes.")
         }
     }
 
@@ -221,7 +221,7 @@ struct SettingsView: View {
                 Text("Keep forever").tag(0)
             }
             .pickerStyle(.menu)
-            Text("Logs rotate daily after a service's next start. Older archives and inactive logs are cleaned up hourly while SkyEye is running. Active logs are preserved.")
+            Text("Logs rotate daily after a service's next start. SkyEye deletes old archives and inactive logs every hour while running. Active logs stay on disk.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let message = manager.logCleanupError {

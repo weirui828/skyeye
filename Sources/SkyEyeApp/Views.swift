@@ -346,15 +346,7 @@ struct ServiceListView: View {
                 ErrorBanner(message: message) { error = nil; manager.dismissAutoStartError() }
             }
             HStack(spacing: 6) {
-                Button {
-                    CanvasWindowController.shared.show(manager: manager)
-                } label: {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                }
-                .accessibilityLabel("Canvas")
-                .help("Canvas — service dependencies")
-                PortsButton()
-                MonitoringButton()
+                WorkspaceButton()
                 Spacer()
                 Button { route = .edit(nil) } label: {
                     Label("Add service", systemImage: "plus")
@@ -428,9 +420,9 @@ struct ServiceListView: View {
         VStack(spacing: 10) {
             BrandMark(size: 52)
             Text("Nothing to watch yet").font(.system(size: 15, weight: .semibold)).padding(.top, 4)
-            Text("Add the servers you run while you work.\nSkyEye starts them in order and keeps an eye on them.")
+            Text("Add the services you run while you work.\nSkyEye starts them in order and monitors them.")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button { route = .edit(nil) } label: { Label("Add your first service", systemImage: "plus") }
+            Button { route = .edit(nil) } label: { Label("Add service", systemImage: "plus") }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .padding(.top, 2)
             HStack(spacing: 5) {
@@ -514,8 +506,8 @@ struct GroupCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isFolded ? "Show the services in " + group : "Fold " + group)
-            .accessibilityLabel("\(group), \(upCount) of \(items.count) running, \(isFolded ? "folded" : "open")")
+            .help(isFolded ? "Expand " + group : "Collapse " + group)
+            .accessibilityLabel("\(group), \(upCount) of \(items.count) running, \(isFolded ? "collapsed" : "expanded")")
             if !startable.isEmpty {
                 Button { run(.start, items: startable) } label: { Label("Start all", systemImage: "play.fill") }
                     .disabled(transitioning)
@@ -647,7 +639,7 @@ struct ServiceCard: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It will be stopped and removed from SkyEye. Its log file stays on disk.")
+            Text("SkyEye stops and removes this service. Its log file stays on disk.")
         }
     }
 
@@ -859,7 +851,7 @@ struct ApprovalRow: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It will be stopped and removed from SkyEye. Its log file stays on disk.")
+            Text("SkyEye stops and removes this service. Its log file stays on disk.")
         }
     }
 

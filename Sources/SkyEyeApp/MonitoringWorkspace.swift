@@ -169,85 +169,57 @@ private enum CommandOutput {
     }
 }
 
-@MainActor
-final class MonitoringWindowController: NSObject, NSWindowDelegate {
-    static let shared = MonitoringWindowController()
-    private var window: NSWindow?
-    private let activity = ActivityMonitor()
-
-    func show(manager: ServiceManager, monitor: NetworkMonitor) {
-        monitor.markOpened()
-        monitor.markAlertsSeen()
-        if window == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 1200, height: 820),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-            )
-            window.title = "SkyEye — Monitoring"
-            window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 860, height: 600)
-            window.contentView = NSHostingView(
-                rootView: MonitoringWorkspace(activity: activity, monitor: monitor).environmentObject(manager)
-            )
-            window.delegate = self
-            window.center()
-            if !Preferences.isCustomHome {
-                window.setFrameUsingName("SkyEyeMonitoring")
-                window.setFrameAutosaveName("SkyEyeMonitoring")
-            }
-            self.window = window
-            monitor.alertsVisible = { [weak window] in window?.isVisible == true }
-        }
-        activity.start(manager: manager)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) { activity.stop() }
-}
-
-/// The menu's way in, with a dot while there are alerts the user hasn't seen.
-struct MonitoringButton: View {
-    @EnvironmentObject private var manager: ServiceManager
-    @EnvironmentObject private var monitor: NetworkMonitor
-
-    var body: some View {
-        let count = monitor.unseenAlerts
-        Button { MonitoringWindowController.shared.show(manager: manager, monitor: monitor) } label: {
-            Image(systemName: "waveform.path.ecg")
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 {
-                        Circle().fill(Tone.bad).frame(width: 5, height: 5).offset(x: 3, y: -2)
-                    }
-                }
-        }
-        .help(count > 0 ? "Monitoring — \(count) new alerts" : "Monitoring")
-        .accessibilityLabel(count > 0 ? "Monitoring, \(count) new alerts" : "Monitoring")
-    }
-}
-
-private struct MonitoringWorkspace: View {
+struct MonitoringWorkspace: View {
     @EnvironmentObject private var manager: ServiceManager
     @ObservedObject var activity: ActivityMonitor
     @ObservedObject var monitor: NetworkMonitor
+    @AppStorage("monitoringBoardMode") private var boardMode = "live"
 
     var body: some View {
-        Group {
-            if let directory = ChartBoard.directory {
-                ChartBoard(
-                    directory: directory, json: activity.json, history: monitor.alertsJSON, tab: "monitoring",
-                    selected: nil, onSelect: { _ in },
-                    onAlertAction: { action, program in
-                        if action == "trust" { monitor.trust(program) } else { monitor.mute(program) }
-                    },
-                    onTogglePause: {
-                        if activity.running { activity.stop() } else { activity.start(manager: manager) }
-                    }
-                )
-            } else {
-                Text("Build the app bundle to view monitoring.").foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Picker("Monitoring view", selection: $boardMode) {
+                    Text("Live").tag("live")
+                    Text("Charts").tag("charts")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 150)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
+            Divider()
+            Group {
+                if let directory = ChartBoard.directory {
+                    if boardMode == "charts" {
+                        if let scan = monitor.scan {
+                            ChartBoard(
+                                directory: directory, json: scan.chartJSON(), history: monitor.historyJSON,
+                                tab: "traffic", selected: nil, onSelect: { _ in }
+                            )
+                        } else {
+                            Text("Scanning network traffic…").foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else {
+                        ChartBoard(
+                            directory: directory, json: activity.json, history: monitor.alertsJSON, tab: "monitoring",
+                            selected: nil, onSelect: { _ in },
+                            onAlertAction: { action, program in
+                                if action == "trust" { monitor.trust(program) } else { monitor.mute(program) }
+                            },
+                            onTogglePause: {
+                                if activity.running { activity.stop() } else { activity.start(manager: manager) }
+                            }
+                        )
+                    }
+                } else {
+                    Text("Build the app bundle with scripts/build.sh to view charts.").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.white)
     }

@@ -463,7 +463,7 @@ export function mountCity(canvas, { onSelect, onHover, onTip } = {}) {
       ctx.save(); ctx.font = `800 ${9.5 * zoom}px -apple-system, BlinkMacSystemFont, sans-serif`
       ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(text, p.x, p.y); ctx.restore()
     }
-    gLabel(-1.95, 2.65, 'THIS MAC', 'rgba(20,28,36,0.34)')
+    gLabel(-1.95, 2.65, 'LOCAL', 'rgba(20,28,36,0.34)')
     gLabel(1.95, -2.55, 'EXTERNAL', 'rgba(0,130,98,0.46)')
 
     // Static street grid inside the circular disk (never moves!)
