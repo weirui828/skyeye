@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0](https://github.com/weirui828/skyeye/compare/v1.4.3...v1.5.0) (2026-12-01)
+
+
+### Features
+
+* unify workspace window, deduplicate charts, and refine UI copy ([#43](https://github.com/weirui828/skyeye/issues/43)) ([489b678](https://github.com/weirui828/skyeye/commit/489b67853458506d8c6d067c49a04c615f5cf773))
+
+
+### Bug Fixes
+
+* stabilize Data City slots/styles, add 5s refresh, and rotating Flat-Earth disk ([#41](https://github.com/weirui828/skyeye/issues/41)) ([1b215c8](https://github.com/weirui828/skyeye/commit/1b215c81fedbd9e434a0d96d4eb8f13d93cd060a))
+
 ## [1.4.3](https://github.com/weirui828/skyeye/compare/v1.4.2...v1.4.3) (2026-11-30)
 
 
