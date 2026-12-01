@@ -439,7 +439,7 @@ export function mountGlobe(canvas, { onSelect, onHover, onTip }) {
     }
     const localAnchor = project([-0.82, 0, 0]), remoteAnchor = project([0.65, 0, 0])
     ctx.globalAlpha = 0.8; ctx.fillStyle = colors.muted; ctx.font = '500 11px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('On this Mac', localAnchor.x, cy - r - 25)
+    ctx.fillText('Local', localAnchor.x, cy - r - 25)
     ctx.fillText('External', remoteAnchor.x, cy - r - (Math.abs(localAnchor.x - remoteAnchor.x) < 90 ? 42 : 25))
     ctx.textAlign = 'start'; ctx.globalAlpha = 1
   }

@@ -1,7 +1,6 @@
-// The Processes tab: who started what (a tree from launchd down to each
-// listening program), and which programs on this Mac connect to which.
+// The Processes tab: a tree from launchd down to each listening program.
 
-import { RISK_LABEL, bytes, cut, d3, esc, portsOf, projectSlots, svg } from './util.js'
+import { RISK_LABEL, cut, d3, esc, portsOf, svg } from './util.js'
 
 // ---- who started what --------------------------------------------------
 
@@ -80,82 +79,4 @@ export function treeSvg(tree, programs, width, view) {
   const starters = root.children?.length ?? 0
   const alt = `Process tree: ${listeners} listening programs under ${starters} processes started by launchd.`
   return { svg: svg(width, height, parts.join(''), alt), alt, listeners }
-}
-
-// ---- connections inside this Mac ---------------------------------------
-
-// Programs sit on a circle, grouped by project; a line joins a program to
-// each program whose port it has open. Lines bundle through the groups.
-export function bundleSvg(local, programs, width) {
-  const nodes = local?.nodes ?? []
-  const links = local?.links ?? []
-  if (links.length === 0) return null
-  const slot = projectSlots(programs)
-  const size = Math.min(width, 470)
-  const room = 118
-  const radius = size / 2 - room
-
-  const groups = d3.group(nodes, n => n.group)
-  const root = d3.cluster().size([2 * Math.PI, radius]).separation((a, b) => (a.parent === b.parent ? 1 : 1.6))(
-    d3.hierarchy({ id: '', children: [...groups].map(([group, list]) => ({ id: `group ${group}`, children: list })) }),
-  )
-  const leaf = new Map(root.leaves().map(n => [n.data.id, n]))
-  const line = d3.lineRadial().curve(d3.curveBundle.beta(0.8)).radius(n => n.y).angle(n => n.x)
-  const most = Math.max(...links.map(l => l.count))
-  const parts = [`<g transform="translate(${size / 2},${size / 2})">`]
-
-  const kind = l => (l.declared === true ? 'ok' : l.declared === false ? 'warn' : 'plain')
-  const about = l =>
-    `${l.from} → ${l.to} on port ${l.port}\n${l.count} connection${l.count === 1 ? '' : 's'} · ${bytes(l.bytes)}` +
-    (l.declared === true ? '\nA dependency declared in SkyEye' : l.declared === false ? '\nNot declared as a dependency in SkyEye' : '')
-  // the undeclared ones last, so they are drawn on top
-  for (const l of [...links].sort((a, b) => (a.declared === false) - (b.declared === false))) {
-    const from = leaf.get(l.from)
-    const to = leaf.get(l.to)
-    if (!from || !to) continue
-    parts.push(
-      `<path class="wire ${kind(l)}" data-from="${esc(l.from)}" data-to="${esc(l.to)}" data-tip="${esc(about(l))}" ` +
-        `d="${line(from.path(to))}" fill="none" stroke-width="${(1 + 2 * (l.count / most)).toFixed(1)}"/>`,
-    )
-  }
-  for (const n of root.leaves()) {
-    const deg = (n.x * 180) / Math.PI - 90
-    const flip = n.x >= Math.PI
-    const out = links.filter(l => l.from === n.data.id).map(l => l.to)
-    const into = links.filter(l => l.to === n.data.id).map(l => l.from)
-    const tipText =
-      n.data.id + (n.data.service ? ` · SkyEye service` : '') +
-      (out.length > 0 ? `\nconnects to ${out.join(', ')}` : '') +
-      (into.length > 0 ? `\nreached by ${into.join(', ')}` : '') +
-      (out.length + into.length === 0 ? '\nno connections to other programs right now' : '')
-    parts.push(
-      `<g class="peer" data-node="${esc(n.data.id)}" data-tip="${esc(tipText)}" transform="rotate(${deg.toFixed(2)}) translate(${n.y},0)">` +
-        `<circle class="${slot(n.data.group)}" r="3.5"/>` +
-        `<text class="ink" x="${flip ? -8 : 8}" y="3.5" text-anchor="${flip ? 'end' : 'start'}"${flip ? ' transform="rotate(180)"' : ''}` +
-        `${n.data.service ? ' font-weight="600"' : ''}>${esc(cut(n.data.id, 19))}</text></g>`,
-    )
-  }
-  parts.push('</g>')
-
-  // legend, only for the kinds of line that are on the chart
-  const kinds = [
-    ['ok', 'declared dependency'],
-    ['warn', 'not declared in SkyEye'],
-    ['plain', 'other programs'],
-  ].filter(([k]) => links.some(l => kind(l) === k))
-  let lx = 4
-  const ly = size + 12
-  for (const [k, label] of kinds) {
-    parts.push(
-      `<line class="wire ${k}" x1="${lx}" y1="${ly - 3.5}" x2="${lx + 16}" y2="${ly - 3.5}" stroke-width="2"/>`,
-      `<text class="muted" x="${lx + 21}" y="${ly}">${label}</text>`,
-    )
-    lx += 30 + label.length * 5.6
-  }
-
-  const undeclared = links.filter(l => l.declared === false).length
-  const alt =
-    `${links.length} connections between ${nodes.length} programs on this Mac` +
-    (undeclared > 0 ? `; ${undeclared} between SkyEye services are not declared as dependencies.` : '.')
-  return { svg: svg(size, size + 20, parts.join(''), alt), alt, undeclared }
 }

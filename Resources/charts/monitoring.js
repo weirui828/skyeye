@@ -171,7 +171,7 @@ export function layoutActivity(graph, width, height, previous = []) {
         nodes.push({ ...n, key: `external:${n.id}`, slot, x: cx + x, y: cy + y, cx, cy, right: remote, compact: false, tight: 2 * r / side.length < 28, load: loads.get(n.id) ?? 0 })
       })
       arcs.push({ d: `M${cx},${cy - r} A${r},${r} 0 0,${remote ? 1 : 0} ${cx},${cy + r}`, remote })
-      captions.push({ text: remote ? 'EXTERNAL' : 'ON THIS MAC', x: cx + (remote ? 1 : -1) * r * 0.65, y: cy - r - 18, cls: remote ? 'remote-cap' : '' })
+      captions.push({ text: remote ? 'EXTERNAL' : 'LOCAL', x: cx + (remote ? 1 : -1) * r * 0.65, y: cy - r - 18, cls: remote ? 'remote-cap' : '' })
     }
   }
   if (ring) {
@@ -184,7 +184,7 @@ export function layoutActivity(graph, width, height, previous = []) {
     })
     const localConns = internal.reduce((sum, l) => sum + l.connections, 0)
     circles.push({ cx, cy, r: r + 10, cls: 'local-halo' })
-    captions.push({ text: `INSIDE THIS MAC · ${localConns} CONN`, x: cx, y: cy - r - 22, cls: 'local-cap' })
+    captions.push({ text: `LOCAL · ${localConns} CONN`, x: cx, y: cy - r - 22, cls: 'local-cap' })
   }
   return { nodes, arcs, circles, captions, summaries }
 }
@@ -217,8 +217,8 @@ export function mountMonitoring(root) {
           <svg class="metric-spark" data-spark="sent" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Upload last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
         </div>
         <div class="metric-cell">
-          <div><span class="metric-label"><i class="metric-swatch local"></i>Inside this Mac</span><strong data-metric="internalRate">—</strong></div>
-          <svg class="metric-spark" data-spark="internalRate" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Inside this Mac last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
+          <div><span class="metric-label"><i class="metric-swatch local"></i>Local</span><strong data-metric="internalRate">—</strong></div>
+          <svg class="metric-spark" data-spark="internalRate" viewBox="0 0 56 22" preserveAspectRatio="none" role="slider" aria-label="Local traffic last 30 seconds"><path class="spark-area"></path><path class="spark-line"></path><circle class="spark-dot" r="2.2" hidden></circle><line class="spark-cursor" y1="0" y2="22" hidden></line></svg>
         </div>
         <div class="metric-cell metric-count">
           <div><span class="metric-label">Active</span><strong><span data-metric="programs">—</span><small><span data-metric="connections">—</span> conn</small></strong></div>
@@ -230,7 +230,7 @@ export function mountMonitoring(root) {
           <button data-mode="3d" data-view="3d" aria-pressed="${mode === '3d'}" title="3D sphere (3)">3D</button>
           <button data-mode="city" data-view="city" aria-pressed="${mode === 'city'}" title="Data City view (4)">City</button>
         </div>
-        <input class="monitor-search" type="search" placeholder="Filter app, host or port" aria-label="Find a program, host or port">
+        <input class="monitor-search" type="search" placeholder="Filter program, host or port" aria-label="Filter program, host or port">
         <button class="sampler-chip" title="Pause or resume (Space)"><i class="sampler-dot" aria-hidden="true"></i><span class="sampler-status">Connecting…</span></button>
       </div>
     </header>
@@ -240,11 +240,11 @@ export function mountMonitoring(root) {
           <svg class="monitor-map" role="img" aria-label="Live network connections"></svg>
           <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
           <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
-          <canvas class="monitor-city" role="img" aria-label="Isometric Data City network view" tabindex="0" hidden></canvas>
+          <canvas class="monitor-city" role="img" aria-label="Data City network view" tabindex="0" hidden></canvas>
           <div class="city-controls" hidden><button data-city-orbit aria-pressed="true">Rotate</button><button data-city-reset>Reset</button></div>
           <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
           <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
-          <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Inside this Mac</span><span class="monitor-freshness">Waiting for samples</span></div>
+          <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Local</span><span class="monitor-freshness">Waiting for samples</span></div>
         </div>
       </div>
       <aside class="monitor-detail"><div class="detail-heading"></div><div class="detail-content"></div></aside>
@@ -507,7 +507,7 @@ export function mountMonitoring(root) {
     }
     if (link) {
       const info = document.createElement('p'); info.className = 'detail-meta'
-      info.textContent = `${link.local ? 'Inside this Mac' : 'External'} · ${link.connections} conn · ${link.protocols.join(', ')}`
+      info.textContent = `${link.local ? 'Local' : 'External'} · ${link.connections} conn · ${link.protocols.join(', ')}`
       content.append(info)
       for (const [label, value] of [[`${names.get(link.from)} → ${names.get(link.to)}`, link.sent], [`${names.get(link.to)} → ${names.get(link.from)}`, link.received]]) {
         const p = document.createElement('p'); p.className = 'detail-direction'

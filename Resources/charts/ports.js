@@ -19,7 +19,7 @@ export function ringsSvg(programs, now, shown) {
     ...[R.all, R.lan, R.loop].map(r => `<circle class="grid" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="1"/>`),
     `<text class="muted" x="${cx}" y="${cy - R.all + 13}" text-anchor="middle">every network</text>`,
     `<text class="muted" x="${cx}" y="${cy - R.lan + 13}" text-anchor="middle">local network</text>`,
-    `<text class="muted" x="${cx}" y="${cy - R.loop + 13}" text-anchor="middle">this Mac only</text>`,
+    `<text class="muted" x="${cx}" y="${cy - R.loop + 13}" text-anchor="middle">local only</text>`,
   ]
 
   const sorted = [...programs].sort((a, b) => RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk))
@@ -76,7 +76,7 @@ export function ringsSvg(programs, now, shown) {
 
   const count = e => programs.filter(s => s.exposure === e).length
   const alt =
-    `Exposure rings: ${count('loopback')} programs on this Mac only, ${count('lan')} on the local network, ` +
+    `Exposure rings: ${count('loopback')} local-only programs, ${count('lan')} on the local network, ` +
     `${count('all')} on every network. ` +
     RISK_ORDER.map(r => `${programs.filter(s => s.risk === r).length} ${r}`).join(', ') + ' risk.'
   return { svg: svg(width, height, parts.join(''), alt, shown), alt }
