@@ -286,3 +286,75 @@ test('city layout separates local and external buildings across the river with s
     assert.deepEqual(buildingAppearance(b.id, b.district), { style: b.style, color: b.color })
   }
 })
+
+test('city keeps every projected node, including both overflow groups, on a distinct lot', async () => {
+  const { layoutCity, riverWestX, riverEastX, DISK_RADIUS } = await import('../../Resources/charts/city.js')
+  const nodes = [], links = []
+  for (let i = 0; i < 30; i++) {
+    nodes.push({ id: 'p' + i, name: 'Program ' + i, kind: 'program' }, { id: 'r' + i, name: 'Host ' + i, kind: 'remote' })
+    links.push(edge('p' + i, 'r' + i, false, i * 100))
+  }
+  const graph = projectActivity({ nodes, links })
+  const { buildings, routes } = layoutCity(graph)
+  assert.equal(buildings.length, 23)
+  assert.equal(new Set(buildings.map(b => [b.wx, b.wy].join())).size, graph.nodes.length)
+  assert.equal(routes.length, graph.links.length)
+  for (const b of buildings) {
+    assert(Math.hypot(b.wx, b.wy) < DISK_RADIUS)
+    assert(b.district === 'mac' ? b.wx < riverWestX(b.wy) : b.wx > riverEastX(b.wy))
+  }
+})
+
+test('city reuses a vacant lot without moving survivors when a district fills', async () => {
+  const { layoutCity } = await import('../../Resources/charts/city.js')
+  const nodes = Array.from({ length: 13 }, (_, i) => ({ id: 'p' + i, name: 'App ' + i, kind: 'program' }))
+  const slotMemory = { west: new Map(), east: new Map() }
+  const run = (nodes, now) => layoutCity({ nodes, links: [] }, [], { slotMemory, now }).buildings
+  const first = run(nodes, 1000)
+  const next = run([...nodes.slice(1), { id: 'new', name: 'New', kind: 'program' }], 6000)
+  assert.equal(next.find(n => n.id === 'new').slotIndex, first.find(n => n.id === 'p0').slotIndex)
+  assert.equal(slotMemory.west.size, 13)
+  for (const b of next.filter(b => b.id !== 'new')) assert.equal(b.slotIndex, first.find(n => n.id === b.id).slotIndex)
+})
+
+test('city routes cross the river on bridges and support opposite traffic and self links', async () => {
+  const { layoutCity, streetPosition, BRIDGE } = await import('../../Resources/charts/city-layout.js')
+  const { routes } = layoutCity({ nodes: sample.nodes, links: [...sample.links, edge('app', 'app', true)] })
+  assert.equal(routes.length, 4)
+  for (const r of routes) {
+    const crossings = r.segments.filter(s => s.x * (s.x + s.len * s.dx) < 0)
+    assert.equal(crossings.length, r.local ? 0 : 1)
+    for (const s of crossings) assert.equal(Math.abs(s.y), BRIDGE)
+    assert(r.length > 0)
+    const a = streetPosition(r, 0.34, false), b = streetPosition(r, 0.66, true)
+    assert(a.dx === -b.dx && a.dy === -b.dy)
+    assert(Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - 0.076) < 1e-6)
+  }
+})
+
+test('city labels fit dense skylines without overlapping during rotation', async () => {
+  const { placeCityLabels } = await import('../../Resources/charts/city.js')
+  const { LOTS } = await import('../../Resources/charts/city-layout.js')
+  const { cityScene } = await import('../../Resources/charts/city-scene.js')
+  const previous = new Map()
+  for (const [width, height] of [[620, 480], [1020, 740]]) {
+    for (let i = 0; i < 64; i++) {
+      const { project } = cityScene(null, i * Math.PI / 32)
+      const items = Array.from({ length: 23 }, (_, id) => {
+        const lot = LOTS[id % 13], scale = width / 810
+        const p = project((id < 13 ? -1 : 1) * lot.x * 100, lot.y * 100, id % 13 ? 62 : 148)
+        return { id, anchor: { x: width / 2 + p.x * scale, y: height * 0.55 + p.y * scale }, w: 70 + id % 5 * 10, h: 21 }
+      })
+      const labels = placeCityLabels(items, width, height, previous)
+      assert.equal(labels.length, items.length)
+      for (const l of labels) {
+        previous.set(l.id, [l.dx, l.dy])
+        assert(l.x >= l.w / 2 && l.x + l.w / 2 <= width)
+        assert(l.y >= l.h / 2 && l.y + l.h / 2 <= height)
+        for (const o of labels) if (l !== o) {
+          assert(Math.abs(l.x - o.x) >= (l.w + o.w) / 2 || Math.abs(l.y - o.y) >= (l.h + o.h) / 2)
+        }
+      }
+    }
+  }
+})

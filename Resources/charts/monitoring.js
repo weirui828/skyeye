@@ -241,7 +241,11 @@ export function mountMonitoring(root) {
           <canvas class="monitor-globe" role="img" aria-label="3D network sphere" tabindex="0" hidden></canvas>
           <div class="globe-controls" hidden><button data-orbit aria-pressed="true">Rotate</button><button data-reset>Reset</button></div>
           <canvas class="monitor-city" role="img" aria-label="Data City network view" tabindex="0" hidden></canvas>
-          <div class="city-controls" hidden><button data-city-orbit aria-pressed="true">Rotate</button><button data-city-reset>Reset</button></div>
+          <div class="city-controls" hidden>
+            <button data-city-labels aria-pressed="true">Labels</button>
+            <button data-city-orbit aria-pressed="true">Rotate</button>
+            <button data-city-reset>Reset</button>
+          </div>
           <div class="monitor-empty"><i class="empty-pulse" aria-hidden="true"></i><b>Reading network counters…</b><span>The first sample sets a baseline. Rates appear a second later.</span><button class="empty-action" hidden>Clear search</button></div>
           <div class="monitor-paused" hidden><span class="paused-text">Paused · showing the last sample</span><button class="paused-action" hidden>Back to live</button></div>
           <div class="monitor-legend"><span class="legend-remote">External</span><span class="legend-local">Local</span><span class="monitor-freshness">Waiting for samples</span></div>
@@ -540,7 +544,7 @@ export function mountMonitoring(root) {
   function highlight() {
     const id = chosen()
     globe.highlight(id, selected)
-    city.highlight(id, selected)
+    city.highlight(id)
     const link = projected?.links.find(l => l.id === id)
     const related = new Set(link ? [link.from, link.to] : id ? [id] : [])
     for (const l of projected?.links ?? []) if (l.from === id || l.to === id) { related.add(l.from); related.add(l.to) }
@@ -807,6 +811,11 @@ export function mountMonitoring(root) {
     orbitButton.setAttribute('aria-pressed', String(active)); globe.setOrbit(active)
   })
   panel.querySelector('[data-reset]').addEventListener('click', () => globe.reset())
+  const labelButton = panel.querySelector('[data-city-labels]')
+  labelButton.addEventListener('click', () => {
+    const enabled = labelButton.getAttribute('aria-pressed') !== 'true'
+    labelButton.setAttribute('aria-pressed', String(enabled)); city.setLabels(enabled)
+  })
   const cityOrbitButton = panel.querySelector('[data-city-orbit]')
   cityOrbitButton.addEventListener('click', () => {
     const active = cityOrbitButton.getAttribute('aria-pressed') !== 'true'
@@ -930,7 +939,7 @@ export function mountMonitoring(root) {
     setAlerts(value) {
       alerts = Array.isArray(value?.alerts) ? value.alerts : []
       detailKey = ''
-      if (mode === 'city' && projected) city.update(projected, alerts)
+      if (mode === 'city' && projected) city.update(projected, alerts, { force: Boolean(query || focus || scrubSample) })
       if (currentSample()) details()
     },
     update(value) {
